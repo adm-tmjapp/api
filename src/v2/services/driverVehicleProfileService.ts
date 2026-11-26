@@ -7,10 +7,7 @@ import VehiclePhoto from "../../models/VehiclePhoto";
 import DriverDocumentService from "../../services/driverDocumentService";
 
 type VehicleDocumentRequestType =
-  | "CRLV"
-  | "VEHICLE_FRONT"
-  | "VEHICLE_BACK"
-  | "VEHICLE_INTERIOR";
+  "CRLV" | "VEHICLE_FRONT" | "VEHICLE_BACK" | "VEHICLE_INTERIOR";
 type VehicleRequestType = "car" | "motorcycle" | "pickup";
 
 type ServiceErrorCode =
@@ -53,7 +50,9 @@ export class DriverVehicleProfileServiceError extends Error {
   }
 }
 
-function normalizeVehicleTypeForResponse(vehicleType?: string | null): VehicleRequestType {
+function normalizeVehicleTypeForResponse(
+  vehicleType?: string | null,
+): VehicleRequestType {
   const value = String(vehicleType || "").toLowerCase();
   if (value === "moto" || value === "motorcycle") return "motorcycle";
   if (value === "pickup") return "pickup";
@@ -105,7 +104,10 @@ function validateUploadFile(file: any) {
     );
   }
 
-  if (file.mimetype && !ALLOWED_MIME_TYPES.includes(String(file.mimetype).toLowerCase())) {
+  if (
+    file.mimetype &&
+    !ALLOWED_MIME_TYPES.includes(String(file.mimetype).toLowerCase())
+  ) {
     throw new DriverVehicleProfileServiceError(
       422,
       "VALIDATION_ERROR",
@@ -132,7 +134,10 @@ async function ensureDriver(driverUserId: string) {
   return driver;
 }
 
-async function getDriverVehicleOrThrow(driverUserId: string, vehicleId: string) {
+async function getDriverVehicleOrThrow(
+  driverUserId: string,
+  vehicleId: string,
+) {
   if (!mongoose.Types.ObjectId.isValid(vehicleId)) {
     throw new DriverVehicleProfileServiceError(
       400,
@@ -161,15 +166,38 @@ async function getDriverVehicleOrThrow(driverUserId: string, vehicleId: string) 
 }
 
 async function getVehiclePhotos(vehicleId: string) {
-  return VehiclePhoto.find({ vehicle: vehicleId }).sort({ updatedAt: -1, createdAt: -1 }).lean();
+  return VehiclePhoto.find({ vehicle: vehicleId })
+    .sort({ updatedAt: -1, createdAt: -1 })
+    .lean();
 }
 
 function getPhotoUrl(vehicle: any, photos: any[]) {
   if (vehicle?.photo?.fileUrl) return vehicle.photo.fileUrl;
-  return photos.find((photo) => photo.type === "FRONT")?.fileUrl || photos[0]?.fileUrl || null;
+  return (
+    photos.find((photo) => photo.type === "FRONT")?.fileUrl ||
+    photos[0]?.fileUrl ||
+    null
+  );
 }
 
-function deriveDocumentationStatus(vehicle: any, photos: any[]): DocumentationStatus {
+function deriveDocumentationStatus(
+  vehicle: any,
+  photos: any[],
+): DocumentationStatus {
+  // The backoffice approval is authoritative for the complete vehicle package.
+  // Legacy photo/document records can retain stale PENDING values after the
+  // vehicle itself has already been approved.
+  const explicitStatus = String(
+    vehicle?.documentationStatus || "",
+  ).toUpperCase();
+  const vehicleStatus = String(vehicle?.status || "").toUpperCase();
+  if (explicitStatus === "APPROVED" || vehicleStatus === "APPROVED") {
+    return "APPROVED";
+  }
+  if (explicitStatus === "REJECTED" || vehicleStatus === "REJECTED") {
+    return "REJECTED";
+  }
+
   const docs = Array.isArray(vehicle?.documents) ? vehicle.documents : [];
   const crlv = docs.find((doc: any) => doc?.type === "CRLV");
   const front = photos.find((photo: any) => photo.type === "FRONT");
@@ -184,7 +212,8 @@ function deriveDocumentationStatus(vehicle: any, photos: any[]): DocumentationSt
   if (statuses.includes("REJECTED")) return "REJECTED";
 
   const hasAllRequired = required.every(Boolean);
-  const allApproved = hasAllRequired && statuses.every((status) => status === "APPROVED");
+  const allApproved =
+    hasAllRequired && statuses.every((status) => status === "APPROVED");
 
   if (allApproved) return "APPROVED";
   if (statuses.includes("PENDING")) return "UNDER_REVIEW";
@@ -194,7 +223,11 @@ function deriveDocumentationStatus(vehicle: any, photos: any[]): DocumentationSt
 
 function deriveActivationStatus(vehicle: any, driver: any): ActivationStatus {
   const explicit = vehicle.activationStatus;
-  if (explicit === "ACTIVE" || explicit === "INACTIVE" || explicit === "BLOCKED") {
+  if (
+    explicit === "ACTIVE" ||
+    explicit === "INACTIVE" ||
+    explicit === "BLOCKED"
+  ) {
     return explicit;
   }
 
@@ -240,13 +273,20 @@ export const driverVehicleProfileService = {
     const photoMap = new Map<string, any[]>();
     await Promise.all(
       vehicles.map(async (vehicle: any) => {
-        photoMap.set(String(vehicle._id), await getVehiclePhotos(String(vehicle._id)));
+        photoMap.set(
+          String(vehicle._id),
+          await getVehiclePhotos(String(vehicle._id)),
+        );
       }),
     );
 
     return {
       data: vehicles.map((vehicle: any) =>
-        toVehicleListItem(vehicle, driver, photoMap.get(String(vehicle._id)) || []),
+        toVehicleListItem(
+          vehicle,
+          driver,
+          photoMap.get(String(vehicle._id)) || [],
+        ),
       ),
     };
   },
@@ -263,8 +303,14 @@ export const driverVehicleProfileService = {
 
     const vehicle = await getDriverVehicleOrThrow(driverUserId, vehicleId);
     const photos = await getVehiclePhotos(String(vehicle._id));
-    const documentationStatus = deriveDocumentationStatus(vehicle.toObject(), photos);
-    const activationStatus = deriveActivationStatus(vehicle.toObject(), driver.toObject());
+    const documentationStatus = deriveDocumentationStatus(
+      vehicle.toObject(),
+      photos,
+    );
+    const activationStatus = deriveActivationStatus(
+      vehicle.toObject(),
+      driver.toObject(),
+    );
 
     if (activationStatus === "BLOCKED") {
       throw new DriverVehicleProfileServiceError(
@@ -284,14 +330,19 @@ export const driverVehicleProfileService = {
 
     await Promise.all([
       Vehicle.updateMany(
-        { userId: driverUserId, _id: { $ne: vehicle._id }, activationStatus: { $ne: "BLOCKED" } },
+        {
+          userId: driverUserId,
+          _id: { $ne: vehicle._id },
+          activationStatus: { $ne: "BLOCKED" },
+        },
         { $set: { activationStatus: "INACTIVE" } },
       ),
       Vehicle.findByIdAndUpdate(vehicle._id, {
         $set: {
           activationStatus: "ACTIVE",
           documentationStatus,
-          status: documentationStatus === "APPROVED" ? "APPROVED" : vehicle.status,
+          status:
+            documentationStatus === "APPROVED" ? "APPROVED" : vehicle.status,
         },
       }),
     ]);
@@ -343,7 +394,9 @@ export const driverVehicleProfileService = {
                 : "VEHICLE_INTERIOR",
           status: String(photo.status || "PENDING").toUpperCase(),
           url: photo.fileUrl || null,
-          fileName: photo.fileUrl ? String(photo.fileUrl).split("/").pop() || null : null,
+          fileName: photo.fileUrl
+            ? String(photo.fileUrl).split("/").pop() || null
+            : null,
           uploadedAt: toIsoDate(photo.createdAt || photo.updatedAt),
           reviewedAt: toIsoDate(photo.reviewedAt),
           reason: photo.rejectionReason || null,
@@ -381,13 +434,17 @@ export const driverVehicleProfileService = {
     }
 
     if (type === "CRLV") {
-      const document = await DriverDocumentService.upsertDriverDocumentWithFile({
-        userId: driverUserId,
-        type: "CRLV",
-        file,
-      });
+      const document = await DriverDocumentService.upsertDriverDocumentWithFile(
+        {
+          userId: driverUserId,
+          type: "CRLV",
+          file,
+        },
+      );
 
-      const existingDocs = (vehicle.documents || []).map((doc: any) => String(doc));
+      const existingDocs = (vehicle.documents || []).map((doc: any) =>
+        String(doc),
+      );
       if (!existingDocs.includes(String(document._id))) {
         vehicle.documents = [
           ...(vehicle.documents || []),
@@ -413,9 +470,13 @@ export const driverVehicleProfileService = {
         },
       };
     } else {
-      const fileUrl = await DriverDocumentService.uploadFile(file, driverUserId);
+      const fileUrl = await DriverDocumentService.uploadFile(
+        file,
+        driverUserId,
+      );
       uploadedUrl = fileUrl;
-      const photoType = mapPhotoDocumentType(type) as "FRONT" | "BACK" | "INTERIOR";
+      const photoType = mapPhotoDocumentType(type) as
+        "FRONT" | "BACK" | "INTERIOR";
 
       const photo = await VehiclePhoto.findOneAndUpdate(
         {
@@ -526,7 +587,14 @@ export const driverVehicleProfileService = {
     const vehicleType = input.vehicleType?.trim();
     const renavam = input.renavam?.trim();
 
-    if (!manufacturer || !modelName || !year || !vehiclePlate || !color || !vehicleType) {
+    if (
+      !manufacturer ||
+      !modelName ||
+      !year ||
+      !vehiclePlate ||
+      !color ||
+      !vehicleType
+    ) {
       throw new DriverVehicleProfileServiceError(
         422,
         "VALIDATION_ERROR",
