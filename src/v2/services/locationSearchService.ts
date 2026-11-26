@@ -51,7 +51,8 @@ function mapNominatimItem(item: any): LocationSuggestion {
       normalizeString(address.town) ||
       normalizeString(address.village) ||
       normalizeString(address.municipality),
-    state: normalizeString(address.state_code) || normalizeString(address.state),
+    state:
+      normalizeString(address.state_code) || normalizeString(address.state),
     zipCode: normalizeString(address.postcode),
     latitude:
       typeof item?.lat === "string" || typeof item?.lat === "number"
@@ -85,7 +86,10 @@ export const locationSearchService = {
     url.searchParams.set("format", "jsonv2");
     url.searchParams.set("addressdetails", "1");
     url.searchParams.set("limit", process.env.LOCATION_SEARCH_LIMIT || "8");
-    url.searchParams.set("countrycodes", process.env.LOCATION_SEARCH_COUNTRY || "br");
+    url.searchParams.set(
+      "countrycodes",
+      process.env.LOCATION_SEARCH_COUNTRY || "br",
+    );
 
     const response = await (globalThis as any).fetch(url, {
       headers: {
@@ -106,10 +110,54 @@ export const locationSearchService = {
     const items = Array.isArray(payload) ? payload : [];
 
     return {
-      data: items
-        .map(mapNominatimItem)
-        .filter((item) => item.formattedAddress),
+      data: items.map(mapNominatimItem).filter((item) => item.formattedAddress),
     };
+  },
+
+  async reverse(latitude: number, longitude: number) {
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+      throw new LocationSearchError(
+        422,
+        "VALIDATION_ERROR",
+        "Coordenadas invalidas.",
+        { field: "coordinates" },
+      );
+    }
+
+    const url = new URL(
+      process.env.LOCATION_REVERSE_PROVIDER_URL ||
+        "https://nominatim.openstreetmap.org/reverse",
+    );
+    url.searchParams.set("lat", String(latitude));
+    url.searchParams.set("lon", String(longitude));
+    url.searchParams.set("format", "jsonv2");
+    url.searchParams.set("addressdetails", "1");
+
+    const response = await (globalThis as any).fetch(url, {
+      headers: {
+        Accept: "application/json",
+        "User-Agent": process.env.LOCATION_SEARCH_USER_AGENT || "TMJApp/1.0",
+      },
+    });
+
+    if (!response.ok) {
+      throw new LocationSearchError(
+        502,
+        "LOCATION_PROVIDER_ERROR",
+        "Erro ao identificar o endereco selecionado.",
+      );
+    }
+
+    const item = mapNominatimItem(await response.json());
+    if (!item.formattedAddress) {
+      throw new LocationSearchError(
+        404,
+        "LOCATION_NOT_FOUND",
+        "Nao foi possivel identificar o endereco selecionado.",
+      );
+    }
+
+    return item;
   },
 };
 
