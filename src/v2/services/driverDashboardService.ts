@@ -71,7 +71,8 @@ function haversineDistanceKm(
 }
 
 function normalizeLimit(limit?: number): number {
-  if (!limit || Number.isNaN(limit) || limit <= 0) return DASHBOARD_DEFAULT_LIMIT;
+  if (!limit || Number.isNaN(limit) || limit <= 0)
+    return DASHBOARD_DEFAULT_LIMIT;
   return Math.min(limit, DASHBOARD_MAX_LIMIT);
 }
 
@@ -89,22 +90,27 @@ function mapAvailability(isAvailable: boolean): DriverAvailability {
   return isAvailable ? "ONLINE" : "OFFLINE";
 }
 
-function getRidePickupCoordinates(ride: any): { lat: number; lng: number } | null {
+function getRidePickupCoordinates(
+  ride: any,
+): { lat: number; lng: number } | null {
   const lat = ride?.pickup_location?.coordinates?.latitude;
   const lng = ride?.pickup_location?.coordinates?.longitude;
   if (typeof lat !== "number" || typeof lng !== "number") return null;
   return { lat, lng };
 }
 
-function toPendingRideItem(ride: any) {
+function toPendingRideItem(ride: any, passengerUser?: any) {
   const pickupAddress = ride?.pickup_location?.address || "";
   const dropoffAddress = ride?.destination_location?.address || "";
   const pickupCoordinates = ride?.pickup_location?.coordinates || {};
   const dropoffCoordinates = ride?.destination_location?.coordinates || {};
 
-  const grossAmount = parseMoney(ride?.fare?.total_amount ?? ride?.product?.price);
+  const grossAmount = parseMoney(
+    ride?.fare?.total_amount ?? ride?.product?.price,
+  );
   const serviceFee = parseMoney(
-    ride?.fare?.breakdown?.service_fee ?? ride?.product?.fare_breakdown?.valorTaxa,
+    ride?.fare?.breakdown?.service_fee ??
+      ride?.product?.fare_breakdown?.valorTaxa,
   );
 
   return {
@@ -123,6 +129,13 @@ function toPendingRideItem(ride: any) {
     serviceFee,
     netAmount: Math.max(0, Number((grossAmount - serviceFee).toFixed(2))),
     paymentMethod: ride?.payment_method || "APP",
+    passenger: {
+      id: ride?.rider?.id || ride?.passengerId || null,
+      name: ride?.rider?.name || passengerUser?.name || null,
+      phone: ride?.rider?.phone_number || passengerUser?.phone || null,
+      profilePhotoUrl:
+        ride?.rider?.photo_url || passengerUser?.profilePhoto || null,
+    },
     pickup: {
       address: pickupAddress,
       lat: pickupCoordinates.latitude || null,
@@ -194,12 +207,18 @@ async function ensureDriverByUserId(userId: string) {
   }
 
   if (!driver) {
-    throw new ServiceError(404, "DRIVER_NOT_FOUND", "Motorista não encontrado.");
+    throw new ServiceError(
+      404,
+      "DRIVER_NOT_FOUND",
+      "Motorista não encontrado.",
+    );
   }
   return null;
 }
 
-function buildBasePendingFilters(filters: PendingRideFilters): Record<string, unknown> {
+function buildBasePendingFilters(
+  filters: PendingRideFilters,
+): Record<string, unknown> {
   const query: Record<string, unknown> = { status: "pending" };
 
   if (typeof filters.highPriority === "boolean") {
@@ -225,7 +244,12 @@ function applyRadiusFilter(items: any[], filters: PendingRideFilters): any[] {
   return items.filter((ride) => {
     const pickup = getRidePickupCoordinates(ride);
     if (!pickup) return false;
-    const distance = haversineDistanceKm(filters.lat!, filters.lng!, pickup.lat, pickup.lng);
+    const distance = haversineDistanceKm(
+      filters.lat!,
+      filters.lng!,
+      pickup.lat,
+      pickup.lng,
+    );
     return distance <= filters.radiusKm!;
   });
 }
@@ -239,12 +263,15 @@ async function findCurrentRide(driverUserId: string): Promise<any | null> {
     .lean();
 }
 
-async function ensureDriverRide(rideId: string, driverUserId: string): Promise<any> {
+async function ensureDriverRide(
+  rideId: string,
+  driverUserId: string,
+): Promise<any> {
   if (!mongoose.Types.ObjectId.isValid(rideId)) {
     throw new ServiceError(400, "INVALID_RIDE_ID", "Ride ID inválido.");
   }
 
-  const ride = await Ride.findById(rideId).select('+verificationCode').lean();
+  const ride = await Ride.findById(rideId).select("+verificationCode").lean();
   if (!ride) {
     throw new ServiceError(404, "RIDE_NOT_FOUND", "Corrida não encontrada.");
   }
@@ -274,9 +301,24 @@ export const driverDashboardService = {
     const total = withRadius.length;
     const paged = withRadius.slice(offset, offset + limit);
 
+    const passengerIds = paged
+      .map((ride) => String(ride?.rider?.id || ride?.passengerId || ""))
+      .filter((id) => mongoose.Types.ObjectId.isValid(id));
+    const passengers = await User.find({ _id: { $in: passengerIds } })
+      .select("name phone profilePhoto")
+      .lean();
+    const passengerMap = new Map(
+      passengers.map((passenger: any) => [String(passenger._id), passenger]),
+    );
+
     return {
       success: true,
-      items: paged.map(toPendingRideItem),
+      items: paged.map((ride) =>
+        toPendingRideItem(
+          ride,
+          passengerMap.get(String(ride?.rider?.id || ride?.passengerId || "")),
+        ),
+      ),
       total,
       limit,
       offset,
@@ -316,29 +358,39 @@ export const driverDashboardService = {
     const todayRides = todayCompleted.length;
     const todayGrossEarnings = Number(
       todayCompleted
-        .reduce((acc, ride) => acc + parseMoney(ride?.fare?.total_amount ?? ride?.product?.price), 0)
+        .reduce(
+          (acc, ride) =>
+            acc + parseMoney(ride?.fare?.total_amount ?? ride?.product?.price),
+          0,
+        )
         .toFixed(2),
     );
     const todayNetEarnings = Number(
       todayCompleted
         .reduce((acc, ride) => {
-          const gross = parseMoney(ride?.fare?.total_amount ?? ride?.product?.price);
+          const gross = parseMoney(
+            ride?.fare?.total_amount ?? ride?.product?.price,
+          );
           const fee = parseMoney(
-            ride?.fare?.breakdown?.service_fee ?? ride?.product?.fare_breakdown?.valorTaxa,
+            ride?.fare?.breakdown?.service_fee ??
+              ride?.product?.fare_breakdown?.valorTaxa,
           );
           return acc + Math.max(0, gross - fee);
         }, 0)
         .toFixed(2),
     );
     const ratedRides = todayCompleted.filter(
-      (ride) => typeof ride?.driver?.rating === "number" && ride.driver.rating > 0,
+      (ride) =>
+        typeof ride?.driver?.rating === "number" && ride.driver.rating > 0,
     );
     const driverRating =
       ratedRides.length > 0
         ? Number(
             (
-              ratedRides.reduce((acc, ride) => acc + Number(ride.driver.rating), 0) /
-              ratedRides.length
+              ratedRides.reduce(
+                (acc, ride) => acc + Number(ride.driver.rating),
+                0,
+              ) / ratedRides.length
             ).toFixed(1),
           )
         : null;
@@ -362,14 +414,21 @@ export const driverDashboardService = {
     };
   },
 
-  async updateAvailability(driverUserId: string, availability: DriverAvailability) {
+  async updateAvailability(
+    driverUserId: string,
+    availability: DriverAvailability,
+  ) {
     const isAvailable = availability === "ONLINE";
 
     const user = await User.findById(driverUserId)
       .select("role authStatus emailVerified phoneVerified profilePhoto")
       .lean();
     if (!user || (user.role !== "driver" && user.role !== "admin")) {
-      throw new ServiceError(404, "DRIVER_NOT_FOUND", "Motorista não encontrado.");
+      throw new ServiceError(
+        404,
+        "DRIVER_NOT_FOUND",
+        "Motorista não encontrado.",
+      );
     }
 
     if (isAvailable && user.role !== "admin") {
@@ -381,7 +440,9 @@ export const driverDashboardService = {
         );
       }
 
-      const onboarding = await OnboardingService.buildDriverOnboarding(user as any);
+      const onboarding = await OnboardingService.buildDriverOnboarding(
+        user as any,
+      );
       if (!onboarding.canDrive) {
         const reasons = onboarding.blockingReasons ?? [];
         const detail = reasons.length
@@ -397,7 +458,11 @@ export const driverDashboardService = {
 
     const driver = await ensureDriverByUserId(driverUserId);
     if (!driver) {
-      throw new ServiceError(404, "DRIVER_NOT_FOUND", "Motorista não encontrado.");
+      throw new ServiceError(
+        404,
+        "DRIVER_NOT_FOUND",
+        "Motorista não encontrado.",
+      );
     }
     driver.isAvailable = isAvailable;
     await driver.save();
@@ -471,7 +536,8 @@ export const driverDashboardService = {
         id: String((acceptedRide as any)._id),
         status: "accepted",
         driverId: driverUserId,
-        acceptedAt: (acceptedRide as any).acceptedAt || acceptedAt.toISOString(),
+        acceptedAt:
+          (acceptedRide as any).acceptedAt || acceptedAt.toISOString(),
       },
     };
   },
@@ -525,7 +591,11 @@ export const driverDashboardService = {
     };
   },
 
-  async startRide(driverUserId: string, rideId: string, verificationCode?: string) {
+  async startRide(
+    driverUserId: string,
+    rideId: string,
+    verificationCode?: string,
+  ) {
     await ensureDriverByUserId(driverUserId);
     const ride = await ensureDriverRide(rideId, driverUserId);
     const currentStatus = String((ride as any).status || "").toLowerCase();
@@ -546,7 +616,10 @@ export const driverDashboardService = {
     }
 
     const expectedCode = String((ride as any).verificationCode || "").trim();
-    if (expectedCode && String(verificationCode || "").trim() !== expectedCode) {
+    if (
+      expectedCode &&
+      String(verificationCode || "").trim() !== expectedCode
+    ) {
       throw new ServiceError(
         422,
         "RIDE_INVALID_STATUS",
