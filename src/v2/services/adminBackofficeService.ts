@@ -11,6 +11,8 @@ import Vehicle from "../../models/Vehicle";
 import VehiclePhoto from "../../models/VehiclePhoto";
 import RideSupportTicket from "../../models/RideSupportTicket";
 import DriverDocumentService from "../../services/driverDocumentService";
+import { driverDeviceTokenService } from "./driverDeviceTokenService";
+import { driverPushService } from "./driverPushService";
 import { OnboardingService } from "../../services/onboardingService";
 import VehicleService from "../../services/vehicleService";
 import { paymentOrchestrator } from "../../payments/application/PaymentOrchestrator";
@@ -51,15 +53,21 @@ function toLoggableError(error: unknown) {
 
 function ensureObjectId(value: string, field: string) {
   if (!mongoose.Types.ObjectId.isValid(value)) {
-    throw new AdminBackofficeError(422, "VALIDATION_ERROR", `${field} inválido.`, {
-      field,
-    });
+    throw new AdminBackofficeError(
+      422,
+      "VALIDATION_ERROR",
+      `${field} inválido.`,
+      {
+        field,
+      },
+    );
   }
 }
 
 function getDocumentTimestamp(doc: any) {
   if (doc?.createdAt instanceof Date) return doc.createdAt;
-  if (doc?._id instanceof mongoose.Types.ObjectId) return doc._id.getTimestamp();
+  if (doc?._id instanceof mongoose.Types.ObjectId)
+    return doc._id.getTimestamp();
   return null;
 }
 
@@ -100,7 +108,10 @@ function growthPercent(current: number, previous: number) {
 function toDateBucketIndex(date: Date, start: Date, end: Date) {
   const totalMs = end.getTime() - start.getTime();
   if (totalMs <= 0) return 0;
-  const normalized = Math.max(0, Math.min(date.getTime() - start.getTime(), totalMs));
+  const normalized = Math.max(
+    0,
+    Math.min(date.getTime() - start.getTime(), totalMs),
+  );
   return Math.min(6, Math.floor((normalized / totalMs) * 7));
 }
 
@@ -165,7 +176,11 @@ function buildRideTimeline(ride: any) {
       label: "Cancelada",
       at:
         String(ride?.status || "").toLowerCase() === "canceled"
-          ? ride?.completedAt || ride?.pickedUpAt || ride?.acceptedAt || ride?.requestedAt || getDocumentTimestamp(ride)
+          ? ride?.completedAt ||
+            ride?.pickedUpAt ||
+            ride?.acceptedAt ||
+            ride?.requestedAt ||
+            getDocumentTimestamp(ride)
           : null,
       done: String(ride?.status || "").toLowerCase() === "canceled",
     },
@@ -179,16 +194,22 @@ function getRideTotalAmount(ride: any) {
 function getRideFareBreakdown(ride: any) {
   return {
     baseFare: Number(
-      ride?.fare?.breakdown?.base_fare ?? ride?.product?.fare_breakdown?.valorBase ?? 0,
+      ride?.fare?.breakdown?.base_fare ??
+        ride?.product?.fare_breakdown?.valorBase ??
+        0,
     ),
     distanceFee: Number(
-      ride?.fare?.breakdown?.distance_fee ?? ride?.product?.fare_breakdown?.valorKm ?? 0,
+      ride?.fare?.breakdown?.distance_fee ??
+        ride?.product?.fare_breakdown?.valorKm ??
+        0,
     ),
     timeFee: Number(
       ride?.fare?.breakdown?.time_fee ?? ride?.route?.duration_min ?? 0,
     ),
     serviceFee: Number(
-      ride?.fare?.breakdown?.service_fee ?? ride?.product?.fare_breakdown?.valorTaxa ?? 0,
+      ride?.fare?.breakdown?.service_fee ??
+        ride?.product?.fare_breakdown?.valorTaxa ??
+        0,
     ),
   };
 }
@@ -258,7 +279,11 @@ export const adminBackofficeService = {
   },
 
   async getDashboard(period: AdminPeriod = "monthly") {
-    const normalizedPeriod: AdminPeriod = ["weekly", "biweekly", "monthly"].includes(period)
+    const normalizedPeriod: AdminPeriod = [
+      "weekly",
+      "biweekly",
+      "monthly",
+    ].includes(period)
       ? period
       : "monthly";
     const now = new Date();
@@ -272,23 +297,25 @@ export const adminBackofficeService = {
       newPassengers,
       pendingDocs,
       pendingVehicles,
-    ] =
-      await Promise.all([
-        Ride.find({
-          status: "completed",
-          completedAt: { $gte: previousStart },
-        }).lean(),
-        User.countDocuments({ role: "driver", authStatus: "ACTIVE" }),
-        User.countDocuments({ role: "passenger" }),
-        User.countDocuments({
-          role: "passenger",
-          createdAt: { $gte: start, $lte: now },
-        }),
-        DriverDocument.countDocuments({ status: "PENDING" }),
-        Vehicle.countDocuments({
-          $or: [{ status: "PENDING" }, { documentationStatus: { $in: ["PENDING", "UNDER_REVIEW"] } }],
-        }),
-      ]);
+    ] = await Promise.all([
+      Ride.find({
+        status: "completed",
+        completedAt: { $gte: previousStart },
+      }).lean(),
+      User.countDocuments({ role: "driver", authStatus: "ACTIVE" }),
+      User.countDocuments({ role: "passenger" }),
+      User.countDocuments({
+        role: "passenger",
+        createdAt: { $gte: start, $lte: now },
+      }),
+      DriverDocument.countDocuments({ status: "PENDING" }),
+      Vehicle.countDocuments({
+        $or: [
+          { status: "PENDING" },
+          { documentationStatus: { $in: ["PENDING", "UNDER_REVIEW"] } },
+        ],
+      }),
+    ]);
 
     const currentRides = rides.filter((ride: any) => {
       const completedAt = ride.completedAt;
@@ -315,7 +342,10 @@ export const adminBackofficeService = {
         .limit(5)
         .lean(),
       Vehicle.find({
-        $or: [{ status: "PENDING" }, { documentationStatus: { $in: ["PENDING", "UNDER_REVIEW"] } }],
+        $or: [
+          { status: "PENDING" },
+          { documentationStatus: { $in: ["PENDING", "UNDER_REVIEW"] } },
+        ],
       })
         .sort({ updatedAt: -1, createdAt: -1 })
         .limit(5)
@@ -333,7 +363,13 @@ export const adminBackofficeService = {
       updatedAt: now.toISOString(),
       stats: {
         totalRevenue: Number(
-          currentRides.reduce((sum: number, item: any) => sum + Number(item.fare?.total_amount || 0), 0).toFixed(2),
+          currentRides
+            .reduce(
+              (sum: number, item: any) =>
+                sum + Number(item.fare?.total_amount || 0),
+              0,
+            )
+            .toFixed(2),
         ),
         activeDrivers,
         totalPassengers,
@@ -380,10 +416,21 @@ export const adminBackofficeService = {
       })),
       trends: {
         revenueGrowthPercent: growthPercent(
-          currentRides.reduce((sum: number, item: any) => sum + Number(item.fare?.total_amount || 0), 0),
-          previousRidesWindow.reduce((sum: number, item: any) => sum + Number(item.fare?.total_amount || 0), 0),
+          currentRides.reduce(
+            (sum: number, item: any) =>
+              sum + Number(item.fare?.total_amount || 0),
+            0,
+          ),
+          previousRidesWindow.reduce(
+            (sum: number, item: any) =>
+              sum + Number(item.fare?.total_amount || 0),
+            0,
+          ),
         ),
-        paymentsGrowthPercent: growthPercent(currentRides.length, previousRidesWindow.length),
+        paymentsGrowthPercent: growthPercent(
+          currentRides.length,
+          previousRidesWindow.length,
+        ),
       },
     };
   },
@@ -447,27 +494,37 @@ export const adminBackofficeService = {
     ensureObjectId(userId, "userId");
 
     const user = await User.findById(userId)
-      .select("name email phone cpf role authStatus emailVerified phoneVerified profilePhoto createdAt updatedAt")
+      .select(
+        "name email phone cpf role authStatus emailVerified phoneVerified profilePhoto createdAt updatedAt",
+      )
       .lean();
     if (!user) {
-      throw new AdminBackofficeError(404, "NOT_FOUND", "Motorista não encontrado.");
+      throw new AdminBackofficeError(
+        404,
+        "NOT_FOUND",
+        "Motorista não encontrado.",
+      );
     }
 
-    const [onboardingStatus, documents, vehicles, securityEvents] = await Promise.all([
-      OnboardingService.buildDriverOnboarding(user as any),
-      DriverDocument.find({ user: userId })
-        .sort({ createdAt: -1, _id: -1 })
-        .lean(),
-      Vehicle.find({ userId })
-        .sort({ createdAt: -1, _id: -1 })
-        .populate("photo")
-        .populate("documents")
-        .lean(),
-      AdminAuditLog.find({ targetId: userId, action: { $regex: /^PASSWORD_RESET_/ } })
-        .sort({ createdAt: -1 })
-        .limit(100)
-        .lean(),
-    ]);
+    const [onboardingStatus, documents, vehicles, securityEvents] =
+      await Promise.all([
+        OnboardingService.buildDriverOnboarding(user as any),
+        DriverDocument.find({ user: userId })
+          .sort({ createdAt: -1, _id: -1 })
+          .lean(),
+        Vehicle.find({ userId })
+          .sort({ createdAt: -1, _id: -1 })
+          .populate("photo")
+          .populate("documents")
+          .lean(),
+        AdminAuditLog.find({
+          targetId: userId,
+          action: { $regex: /^PASSWORD_RESET_/ },
+        })
+          .sort({ createdAt: -1 })
+          .limit(100)
+          .lean(),
+      ]);
 
     const vehiclePhotos = vehicles.length
       ? await VehiclePhoto.find({
@@ -521,7 +578,9 @@ export const adminBackofficeService = {
           activationStatus: vehicle.activationStatus || null,
           createdAt: vehicle.createdAt || null,
           photos: vehiclePhotos
-            .filter((photo: any) => String(photo.vehicle) === String(vehicle._id))
+            .filter(
+              (photo: any) => String(photo.vehicle) === String(vehicle._id),
+            )
             .map((photo: any) => ({
               id: String(photo._id),
               type: photo.type,
@@ -548,10 +607,16 @@ export const adminBackofficeService = {
     ensureObjectId(userId, "userId");
 
     const passenger = await User.findById(userId)
-      .select("name email phone cpf role authStatus emailVerified phoneVerified profilePhoto address createdAt")
+      .select(
+        "name email phone cpf role authStatus emailVerified phoneVerified profilePhoto address createdAt",
+      )
       .lean();
     if (!passenger || passenger.role !== "passenger") {
-      throw new AdminBackofficeError(404, "NOT_FOUND", "Passageiro não encontrado.");
+      throw new AdminBackofficeError(
+        404,
+        "NOT_FOUND",
+        "Passageiro não encontrado.",
+      );
     }
 
     const rides = await Ride.find({
@@ -564,22 +629,45 @@ export const adminBackofficeService = {
 
     const [payments, ridePayments, tickets, auditHistory] = await Promise.all([
       Payment.find({ passengerId: userId }).sort({ _id: -1 }).limit(100).lean(),
-      RidePayment.find({ passengerId: userId }).sort({ createdAt: -1 }).limit(100).lean(),
+      RidePayment.find({ passengerId: userId })
+        .sort({ createdAt: -1 })
+        .limit(100)
+        .lean(),
       rideIds.length
-        ? RideSupportTicket.find({ rideId: { $in: rideIds } }).sort({ createdAt: -1 }).limit(100).lean()
+        ? RideSupportTicket.find({ rideId: { $in: rideIds } })
+            .sort({ createdAt: -1 })
+            .limit(100)
+            .lean()
         : [],
-      AdminAuditLog.find({ $or: [{ targetId: userId }, { targetType: "passenger", "details.userId": userId }] })
+      AdminAuditLog.find({
+        $or: [
+          { targetId: userId },
+          { targetType: "passenger", "details.userId": userId },
+        ],
+      })
         .sort({ createdAt: -1 })
         .limit(100)
         .lean(),
     ]);
 
     const totalSpent = ridePayments
-      .filter((payment: any) => ["PAID", "AUTHORIZED"].includes(String(payment.status)))
-      .reduce((total: number, payment: any) => total + Number(payment.grossAmount || 0), 0);
-    const completedRides = rides.filter((ride: any) => ride.status === "completed").length;
-    const canceledRides = rides.filter((ride: any) => ride.status === "canceled").length;
-    const openTickets = tickets.filter((ticket: any) => ticket.status !== "RESOLVED").length;
+      .filter((payment: any) =>
+        ["PAID", "AUTHORIZED"].includes(String(payment.status)),
+      )
+      .reduce(
+        (total: number, payment: any) =>
+          total + Number(payment.grossAmount || 0),
+        0,
+      );
+    const completedRides = rides.filter(
+      (ride: any) => ride.status === "completed",
+    ).length;
+    const canceledRides = rides.filter(
+      (ride: any) => ride.status === "canceled",
+    ).length;
+    const openTickets = tickets.filter(
+      (ticket: any) => ticket.status !== "RESOLVED",
+    ).length;
 
     return {
       success: true,
@@ -589,7 +677,9 @@ export const adminBackofficeService = {
           name: passenger.name,
           email: passenger.email,
           phone: passenger.phone,
-          cpfMasked: passenger.cpf ? `***.***.***-${String(passenger.cpf).slice(-2)}` : null,
+          cpfMasked: passenger.cpf
+            ? `***.***.***-${String(passenger.cpf).slice(-2)}`
+            : null,
           role: passenger.role,
           authStatus: passenger.authStatus,
           emailVerified: Boolean(passenger.emailVerified),
@@ -602,10 +692,13 @@ export const adminBackofficeService = {
           totalRides: rides.length,
           completedRides,
           canceledRides,
-          activeRides: rides.filter((ride: any) => ["pending", "accepted", "ongoing"].includes(ride.status)).length,
+          activeRides: rides.filter((ride: any) =>
+            ["pending", "accepted", "ongoing"].includes(ride.status),
+          ).length,
           totalSpent,
           openSupportTickets: openTickets,
-          lastActivityAt: rides[0]?.requestedAt || getDocumentTimestamp(rides[0]),
+          lastActivityAt:
+            rides[0]?.requestedAt || getDocumentTimestamp(rides[0]),
         },
         recentRides: rides.slice(0, 30).map((ride: any) => ({
           id: String(ride._id),
@@ -656,7 +749,13 @@ export const adminBackofficeService = {
           updatedAt: ticket.updatedAt,
         })),
         securityAlerts: auditHistory
-          .filter((entry: any) => ["BLOCK", "UNBLOCK", "SECURITY", "PASSENGER"].some((term) => String(entry.action || "").toUpperCase().includes(term)))
+          .filter((entry: any) =>
+            ["BLOCK", "UNBLOCK", "SECURITY", "PASSENGER"].some((term) =>
+              String(entry.action || "")
+                .toUpperCase()
+                .includes(term),
+            ),
+          )
           .map((entry: any) => ({
             id: String(entry._id),
             action: entry.action,
@@ -797,7 +896,10 @@ export const adminBackofficeService = {
     }
 
     if (query) {
-      const regex = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+      const regex = new RegExp(
+        query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+        "i",
+      );
       const objectIdClause = mongoose.Types.ObjectId.isValid(query)
         ? [{ _id: new mongoose.Types.ObjectId(query) }]
         : [];
@@ -847,7 +949,10 @@ export const adminBackofficeService = {
           completed: 0,
           canceled: 0,
           ...Object.fromEntries(
-            groupedStatus.map((item: any) => [String(item._id || "unknown"), Number(item.total || 0)]),
+            groupedStatus.map((item: any) => [
+              String(item._id || "unknown"),
+              Number(item.total || 0),
+            ]),
           ),
         },
       },
@@ -855,16 +960,28 @@ export const adminBackofficeService = {
   },
   async adminCancelRide(rideId: string, reason?: string) {
     if (!mongoose.Types.ObjectId.isValid(rideId)) {
-      throw new AdminBackofficeError(400, "INVALID_ID", "ID de corrida inválido.");
+      throw new AdminBackofficeError(
+        400,
+        "INVALID_ID",
+        "ID de corrida inválido.",
+      );
     }
 
     const ride = await Ride.findById(rideId);
     if (!ride) {
-      throw new AdminBackofficeError(404, "NOT_FOUND", "Corrida não encontrada.");
+      throw new AdminBackofficeError(
+        404,
+        "NOT_FOUND",
+        "Corrida não encontrada.",
+      );
     }
 
     if (["completed", "canceled"].includes(ride.status || "")) {
-      throw new AdminBackofficeError(400, "INVALID_STATUS", "Corrida já está finalizada ou cancelada.");
+      throw new AdminBackofficeError(
+        400,
+        "INVALID_STATUS",
+        "Corrida já está finalizada ou cancelada.",
+      );
     }
 
     const payment = await paymentOrchestrator.cancelRidePayment({
@@ -883,12 +1000,20 @@ export const adminBackofficeService = {
       details: { reason: ride.notes },
     });
 
-    return { success: true, message: "Corrida cancelada com sucesso.", payment };
+    return {
+      success: true,
+      message: "Corrida cancelada com sucesso.",
+      payment,
+    };
   },
 
   async adminReassignDriver(rideId: string, driverId: string) {
     if (!mongoose.Types.ObjectId.isValid(rideId)) {
-      throw new AdminBackofficeError(400, "INVALID_ID", "ID de corrida inválido.");
+      throw new AdminBackofficeError(
+        400,
+        "INVALID_ID",
+        "ID de corrida inválido.",
+      );
     }
 
     const [ride, driver] = await Promise.all([
@@ -896,11 +1021,25 @@ export const adminBackofficeService = {
       Driver.findOne({ userId: driverId }).populate("userId"),
     ]);
 
-    if (!ride) throw new AdminBackofficeError(404, "NOT_FOUND", "Corrida não encontrada.");
-    if (!driver) throw new AdminBackofficeError(404, "NOT_FOUND", "Motorista não encontrado.");
+    if (!ride)
+      throw new AdminBackofficeError(
+        404,
+        "NOT_FOUND",
+        "Corrida não encontrada.",
+      );
+    if (!driver)
+      throw new AdminBackofficeError(
+        404,
+        "NOT_FOUND",
+        "Motorista não encontrado.",
+      );
 
     if (ride.status === "completed" || ride.status === "canceled") {
-      throw new AdminBackofficeError(400, "INVALID_STATUS", "Não é possível reatribuir uma corrida finalizada.");
+      throw new AdminBackofficeError(
+        400,
+        "INVALID_STATUS",
+        "Não é possível reatribuir uma corrida finalizada.",
+      );
     }
 
     const driverUser = (driver as any).userId;
@@ -929,9 +1068,14 @@ export const adminBackofficeService = {
 
     const ride: any = await Ride.findById(rideId).lean();
     if (!ride) {
-      throw new AdminBackofficeError(404, "NOT_FOUND", "Corrida não encontrada.", {
-        rideId,
-      });
+      throw new AdminBackofficeError(
+        404,
+        "NOT_FOUND",
+        "Corrida não encontrada.",
+        {
+          rideId,
+        },
+      );
     }
 
     const passengerUserId = String(ride?.rider?.id || ride?.passengerId || "");
@@ -948,9 +1092,7 @@ export const adminBackofficeService = {
             .select("name email phone authStatus profilePhoto")
             .lean()
         : null,
-      RidePayment.find({ rideId: ride._id })
-        .sort({ _id: -1 })
-        .lean(),
+      RidePayment.find({ rideId: ride._id }).sort({ _id: -1 }).lean(),
     ]);
 
     return {
@@ -969,7 +1111,8 @@ export const adminBackofficeService = {
           name: ride?.rider?.name || passengerUser?.name || null,
           email: passengerUser?.email || null,
           phone: ride?.rider?.phone_number || passengerUser?.phone || null,
-          photoUrl: ride?.rider?.photo_url || passengerUser?.profilePhoto || null,
+          photoUrl:
+            ride?.rider?.photo_url || passengerUser?.profilePhoto || null,
           authStatus: passengerUser?.authStatus || null,
         },
         driver: {
@@ -1040,9 +1183,14 @@ export const adminBackofficeService = {
   async search(query: string) {
     const q = query.trim();
     if (q.length < 2) {
-      throw new AdminBackofficeError(422, "VALIDATION_ERROR", "Busca inválida.", {
-        field: "q",
-      });
+      throw new AdminBackofficeError(
+        422,
+        "VALIDATION_ERROR",
+        "Busca inválida.",
+        {
+          field: "q",
+        },
+      );
     }
 
     const regex = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
@@ -1065,7 +1213,11 @@ export const adminBackofficeService = {
         .limit(5)
         .lean(),
       Vehicle.find({
-        $or: [{ manufacturer: regex }, { modelName: regex }, { vehiclePlate: regex }],
+        $or: [
+          { manufacturer: regex },
+          { modelName: regex },
+          { vehiclePlate: regex },
+        ],
       })
         .limit(5)
         .lean(),
@@ -1177,8 +1329,27 @@ export const adminBackofficeService = {
     ensureObjectId(documentId, "documentId");
     const updated = await DriverDocumentService.approveDocument(documentId);
     if (!updated) {
-      throw new AdminBackofficeError(404, "NOT_FOUND", "Documento não encontrado.");
+      throw new AdminBackofficeError(
+        404,
+        "NOT_FOUND",
+        "Documento não encontrado.",
+      );
     }
+
+    const tokens = await driverDeviceTokenService.listActiveTokens([
+      String(updated.user),
+    ]);
+    await driverPushService.sendDocumentStatus(
+      tokens.map((token: any) => ({
+        driverUserId: String(token.driverUserId),
+        token: token.token,
+      })),
+      {
+        documentId,
+        documentType: updated.type,
+        status: "APPROVED",
+      },
+    );
 
     await this.recordAudit({
       adminUserId,
@@ -1191,12 +1362,39 @@ export const adminBackofficeService = {
     return { success: true, document: updated };
   },
 
-  async rejectDriverDocument(documentId: string, reason?: string, adminUserId?: string) {
+  async rejectDriverDocument(
+    documentId: string,
+    reason?: string,
+    adminUserId?: string,
+  ) {
     ensureObjectId(documentId, "documentId");
-    const updated = await DriverDocumentService.rejectDocument(documentId, reason);
+    const updated = await DriverDocumentService.rejectDocument(
+      documentId,
+      reason,
+    );
     if (!updated) {
-      throw new AdminBackofficeError(404, "NOT_FOUND", "Documento não encontrado.");
+      throw new AdminBackofficeError(
+        404,
+        "NOT_FOUND",
+        "Documento não encontrado.",
+      );
     }
+
+    const tokens = await driverDeviceTokenService.listActiveTokens([
+      String(updated.user),
+    ]);
+    await driverPushService.sendDocumentStatus(
+      tokens.map((token: any) => ({
+        driverUserId: String(token.driverUserId),
+        token: token.token,
+      })),
+      {
+        documentId,
+        documentType: updated.type,
+        status: "REJECTED",
+        reason,
+      },
+    );
 
     await this.recordAudit({
       adminUserId,
@@ -1211,18 +1409,36 @@ export const adminBackofficeService = {
 
   async batchApproveDriverDocuments(ids: string[], adminUserId?: string) {
     if (!Array.isArray(ids) || !ids.length) {
-      throw new AdminBackofficeError(422, "VALIDATION_ERROR", "IDs são obrigatórios.");
+      throw new AdminBackofficeError(
+        422,
+        "VALIDATION_ERROR",
+        "IDs são obrigatórios.",
+      );
     }
-    const results = await Promise.all(ids.map((id) => adminBackofficeService.approveDriverDocument(id, adminUserId)));
+    const results = await Promise.all(
+      ids.map((id) =>
+        adminBackofficeService.approveDriverDocument(id, adminUserId),
+      ),
+    );
     return { success: true, count: results.length };
   },
 
-  async batchRejectDriverDocuments(ids: string[], reason?: string, adminUserId?: string) {
+  async batchRejectDriverDocuments(
+    ids: string[],
+    reason?: string,
+    adminUserId?: string,
+  ) {
     if (!Array.isArray(ids) || !ids.length) {
-      throw new AdminBackofficeError(422, "VALIDATION_ERROR", "IDs são obrigatórios.");
+      throw new AdminBackofficeError(
+        422,
+        "VALIDATION_ERROR",
+        "IDs são obrigatórios.",
+      );
     }
     const results = await Promise.all(
-      ids.map((id) => adminBackofficeService.rejectDriverDocument(id, reason, adminUserId)),
+      ids.map((id) =>
+        adminBackofficeService.rejectDriverDocument(id, reason, adminUserId),
+      ),
     );
     return { success: true, count: results.length };
   },
@@ -1239,14 +1455,20 @@ export const adminBackofficeService = {
     if (input.status) filter.status = input.status;
     if (input.userId) filter.userId = input.userId;
 
-    const { vehicles, total } = await VehicleService.listVehicles(filter, page, limit);
+    const { vehicles, total } = await VehicleService.listVehicles(
+      filter,
+      page,
+      limit,
+    );
     const ownerIds = vehicles
       .map((vehicle: any) => String(vehicle.userId))
       .filter(Boolean);
     const owners = await User.find({ _id: { $in: ownerIds } })
       .select("name phone email")
       .lean();
-    const ownerMap = new Map(owners.map((owner: any) => [String(owner._id), owner]));
+    const ownerMap = new Map(
+      owners.map((owner: any) => [String(owner._id), owner]),
+    );
 
     return {
       success: true,
@@ -1273,7 +1495,11 @@ export const adminBackofficeService = {
     ensureObjectId(vehicleId, "vehicleId");
     const updated = await VehicleService.approveVehicle(vehicleId, adminUserId);
     if (!updated) {
-      throw new AdminBackofficeError(404, "NOT_FOUND", "Veículo não encontrado.");
+      throw new AdminBackofficeError(
+        404,
+        "NOT_FOUND",
+        "Veículo não encontrado.",
+      );
     }
 
     await this.recordAudit({
@@ -1291,7 +1517,11 @@ export const adminBackofficeService = {
     ensureObjectId(vehicleId, "vehicleId");
     const updated = await VehicleService.rejectVehicle(vehicleId);
     if (!updated) {
-      throw new AdminBackofficeError(404, "NOT_FOUND", "Veículo não encontrado.");
+      throw new AdminBackofficeError(
+        404,
+        "NOT_FOUND",
+        "Veículo não encontrado.",
+      );
     }
 
     await this.recordAudit({
@@ -1307,17 +1537,29 @@ export const adminBackofficeService = {
 
   async batchApproveVehicles(ids: string[], adminUserId?: string) {
     if (!Array.isArray(ids) || !ids.length) {
-      throw new AdminBackofficeError(422, "VALIDATION_ERROR", "IDs são obrigatórios.");
+      throw new AdminBackofficeError(
+        422,
+        "VALIDATION_ERROR",
+        "IDs são obrigatórios.",
+      );
     }
-    const results = await Promise.all(ids.map((id) => adminBackofficeService.approveVehicle(id, adminUserId)));
+    const results = await Promise.all(
+      ids.map((id) => adminBackofficeService.approveVehicle(id, adminUserId)),
+    );
     return { success: true, count: results.length };
   },
 
   async batchRejectVehicles(ids: string[], adminUserId?: string) {
     if (!Array.isArray(ids) || !ids.length) {
-      throw new AdminBackofficeError(422, "VALIDATION_ERROR", "IDs são obrigatórios.");
+      throw new AdminBackofficeError(
+        422,
+        "VALIDATION_ERROR",
+        "IDs são obrigatórios.",
+      );
     }
-    const results = await Promise.all(ids.map((id) => adminBackofficeService.rejectVehicle(id, adminUserId)));
+    const results = await Promise.all(
+      ids.map((id) => adminBackofficeService.rejectVehicle(id, adminUserId)),
+    );
     return { success: true, count: results.length };
   },
 
@@ -1330,7 +1572,11 @@ export const adminBackofficeService = {
     );
 
     if (!user) {
-      throw new AdminBackofficeError(404, "NOT_FOUND", "Usuário não encontrado.");
+      throw new AdminBackofficeError(
+        404,
+        "NOT_FOUND",
+        "Usuário não encontrado.",
+      );
     }
 
     await this.recordAudit({
@@ -1355,11 +1601,14 @@ export const adminBackofficeService = {
         { new: true },
       );
     } catch (error) {
-      console.error("[adminBackofficeService.unblockUser] failed to update user", {
-        userId,
-        adminUserId,
-        error: toLoggableError(error),
-      });
+      console.error(
+        "[adminBackofficeService.unblockUser] failed to update user",
+        {
+          userId,
+          adminUserId,
+          error: toLoggableError(error),
+        },
+      );
       throw error;
     }
 
@@ -1392,7 +1641,11 @@ export const adminBackofficeService = {
 
     const user = await User.findById(userId);
     if (!user) {
-      throw new AdminBackofficeError(404, "NOT_FOUND", "Usuário não encontrado.");
+      throw new AdminBackofficeError(
+        404,
+        "NOT_FOUND",
+        "Usuário não encontrado.",
+      );
     }
 
     if (user.role !== "driver") {
