@@ -345,15 +345,15 @@ export const driverProfileService = {
     const phone = rawPhone ? normalizePhone(rawPhone) : undefined;
     const cpf = input.cpf ? input.cpf.replace(/\D/g, "") : undefined;
 
-    if (!name || !email || !phone || !cpf) {
+    if (!name || !email || !phone) {
       throw new DriverProfileServiceError(
         422,
         "VALIDATION_ERROR",
-        "name, email, phone e cpf são obrigatórios.",
+        "name, email e phone são obrigatórios.",
       );
     }
 
-    if (!isValidCpf(cpf)) {
+    if (cpf && !isValidCpf(cpf)) {
       throw new DriverProfileServiceError(
         422,
         "VALIDATION_ERROR",
@@ -393,7 +393,9 @@ export const driverProfileService = {
     user.name = name;
     user.email = email;
     user.phone = phone;
-    user.cpf = cpf;
+    if (cpf) {
+      user.cpf = cpf;
+    }
 
     if (emailChanged) {
       user.emailVerified = false;
