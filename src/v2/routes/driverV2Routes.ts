@@ -54,15 +54,9 @@ router.post(
   }),
 );
 
-router.get(
-  "/profile",
-  asyncHandler(driverProfileController.getProfile),
-);
+router.get("/profile", asyncHandler(driverProfileController.getProfile));
 
-router.put(
-  "/profile",
-  asyncHandler(driverProfileController.updateProfile),
-);
+router.put("/profile", asyncHandler(driverProfileController.updateProfile));
 
 router.get(
   "/profile/vehicle",
@@ -165,39 +159,37 @@ router.post(
 
 // O onboarding permanece acessível para que o motorista possa confirmar o
 // e-mail. Funcionalidades operacionais só ficam disponíveis após a confirmação.
-router.use(asyncHandler(async (req, res, next) => {
-  if (req.user?.role === "admin") {
+router.use(
+  asyncHandler(async (req, res, next) => {
+    if (req.user?.role === "admin") {
+      next?.();
+      return;
+    }
+
+    const user = await User.findById(req.user?.id)
+      .select("emailVerified")
+      .lean();
+    if (!user?.emailVerified) {
+      res.status(403).json({
+        success: false,
+        code: "EMAIL_NOT_VERIFIED",
+        message: "Confirme seu e-mail antes de acessar esta funcionalidade.",
+      });
+      return;
+    }
+
     next?.();
-    return;
-  }
-
-  const user = await User.findById(req.user?.id).select("emailVerified").lean();
-  if (!user?.emailVerified) {
-    res.status(403).json({
-      success: false,
-      code: "EMAIL_NOT_VERIFIED",
-      message: "Confirme seu e-mail antes de acessar esta funcionalidade.",
-    });
-    return;
-  }
-
-  next?.();
-}));
-
-router.get(
-  "/dashboard",
-  asyncHandler(driverDashboardController.getDashboard),
+  }),
 );
+
+router.get("/dashboard", asyncHandler(driverDashboardController.getDashboard));
 
 router.patch(
   "/availability",
   asyncHandler(driverDashboardController.updateAvailability),
 );
 
-router.post(
-  "/location",
-  asyncHandler(driverLocationController.update),
-);
+router.post("/location", asyncHandler(driverLocationController.update));
 
 router.post(
   "/device-token",
@@ -228,6 +220,10 @@ router.post(
   "/rides/:rideId/complete",
   asyncHandler(driverDashboardController.completeRide),
 );
+router.post(
+  "/rides/:rideId/rating",
+  asyncHandler(driverDashboardController.ratePassenger),
+);
 
 router.get(
   "/rides/current",
@@ -235,7 +231,10 @@ router.get(
 );
 router.get("/rides/:rideId/messages", asyncHandler(driverChatController.list));
 router.post("/rides/:rideId/messages", asyncHandler(driverChatController.send));
-router.get("/rides/:rideId/messages/unread-count", asyncHandler(driverChatController.unreadCount));
+router.get(
+  "/rides/:rideId/messages/unread-count",
+  asyncHandler(driverChatController.unreadCount),
+);
 router.patch(
   "/rides/:rideId/messages/read",
   asyncHandler(driverChatController.markRead),
@@ -301,10 +300,7 @@ router.post(
   asyncHandler(driverRideSupportController.createPassengerAbsent),
 );
 
-router.get(
-  "/wallet/summary",
-  asyncHandler(driverWalletController.getSummary),
-);
+router.get("/wallet/summary", asyncHandler(driverWalletController.getSummary));
 
 router.get(
   "/wallet/activities",
@@ -341,17 +337,35 @@ router.get("/vehicles", asyncHandler(VehicleController.listVehicles));
 router.get("/vehicles/:id", asyncHandler(VehicleController.getVehicleById));
 router.put("/vehicles/:id", asyncHandler(VehicleController.updateVehicle));
 router.delete("/vehicles/:id", asyncHandler(VehicleController.deleteVehicle));
-router.post("/vehicles/:id/documents", asyncHandler(VehicleController.addDocument));
+router.post(
+  "/vehicles/:id/documents",
+  asyncHandler(VehicleController.addDocument),
+);
 router.delete(
   "/vehicles/:id/documents",
   asyncHandler(VehicleController.removeDocument),
 );
 router.put("/vehicles/:id/photo", asyncHandler(VehicleController.updatePhoto));
 
-router.post("/driver-documents", asyncHandler(DriverDocumentController.createDocument));
-router.get("/driver-documents", asyncHandler(DriverDocumentController.listDocuments));
-router.get("/driver-documents/:id", asyncHandler(DriverDocumentController.getDocumentById));
-router.put("/driver-documents/:id", asyncHandler(DriverDocumentController.updateDocument));
-router.delete("/driver-documents/:id", asyncHandler(DriverDocumentController.deleteDocument));
+router.post(
+  "/driver-documents",
+  asyncHandler(DriverDocumentController.createDocument),
+);
+router.get(
+  "/driver-documents",
+  asyncHandler(DriverDocumentController.listDocuments),
+);
+router.get(
+  "/driver-documents/:id",
+  asyncHandler(DriverDocumentController.getDocumentById),
+);
+router.put(
+  "/driver-documents/:id",
+  asyncHandler(DriverDocumentController.updateDocument),
+);
+router.delete(
+  "/driver-documents/:id",
+  asyncHandler(DriverDocumentController.deleteDocument),
+);
 
 export default router;

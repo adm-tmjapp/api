@@ -24,7 +24,8 @@ type ServiceErrorCode =
   | "RIDE_NOT_AVAILABLE"
   | "DRIVER_OFFLINE"
   | "RIDE_NOT_ASSIGNED"
-  | "RIDE_INVALID_STATUS";
+  | "RIDE_INVALID_STATUS"
+  | "RATING_INVALID";
 
 export class ServiceError extends Error {
   status: number;
@@ -133,6 +134,7 @@ function toPendingRideItem(ride: any, passengerUser?: any) {
       id: ride?.rider?.id || ride?.passengerId || null,
       name: ride?.rider?.name || passengerUser?.name || null,
       phone: ride?.rider?.phone_number || passengerUser?.phone || null,
+      rating: ride?.rider?.rating ?? passengerUser?.rating ?? null,
       profilePhotoUrl:
         ride?.rider?.photo_url || passengerUser?.profilePhoto || null,
     },
@@ -706,5 +708,32 @@ export const driverDashboardService = {
       success: true,
       ride: toRideLifecyclePayload(updatedRide),
     };
+  },
+
+  async ratePassenger(driverUserId: string, rideId: string, rating: unknown) {
+    if (!mongoose.Types.ObjectId.isValid(rideId)) {
+      throw new ServiceError(400, "INVALID_RIDE_ID", "Ride ID inválido.");
+    }
+    const value = Number(rating);
+    if (!Number.isInteger(value) || value < 1 || value > 5) {
+      throw new ServiceError(
+        422,
+        "RATING_INVALID",
+        "A avaliação deve estar entre 1 e 5 estrelas.",
+      );
+    }
+    const ride = await Ride.findOneAndUpdate(
+      { _id: rideId, "driver.id": driverUserId, status: "completed" },
+      { $set: { "rider.rating": value, "rider.ratedAt": new Date() } },
+      { new: true },
+    ).lean();
+    if (!ride) {
+      throw new ServiceError(
+        404,
+        "RIDE_NOT_FOUND",
+        "Corrida concluída não encontrada.",
+      );
+    }
+    return { success: true, rideId, rating: value };
   },
 };

@@ -108,7 +108,10 @@ export const driverDashboardController = {
     try {
       const rideId = req.params.rideId as string;
       const driverUserId = req.user?.id as string;
-      const payload = await driverDashboardService.acceptRide(driverUserId, rideId);
+      const payload = await driverDashboardService.acceptRide(
+        driverUserId,
+        rideId,
+      );
       res.status(200).json(payload);
     } catch (error) {
       handleError(res, error);
@@ -151,6 +154,19 @@ export const driverDashboardController = {
       const payload = await driverDashboardService.completeRide(
         driverUserId,
         rideId,
+      );
+      res.status(200).json(payload);
+    } catch (error) {
+      handleError(res, error);
+    }
+  },
+
+  async ratePassenger(req: Request, res: Response) {
+    try {
+      const payload = await driverDashboardService.ratePassenger(
+        req.user?.id as string,
+        req.params.rideId as string,
+        req.body?.rating,
       );
       res.status(200).json(payload);
     } catch (error) {
