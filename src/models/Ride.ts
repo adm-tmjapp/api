@@ -29,6 +29,7 @@ export interface IRide extends Document {
     rating?: number;
     phone_number?: string;
     photo_url?: string;
+    ratedAt?: Date;
   };
   vehicle?: {
     license_plate?: string;
@@ -135,6 +136,7 @@ const RideSchema = new Schema<IRide>({
     rating: { type: Number, required: false },
     phone_number: { type: String, required: false },
     photo_url: { type: String, required: false },
+    ratedAt: { type: Date, required: false },
   },
   vehicle: {
     license_plate: { type: String, required: false },

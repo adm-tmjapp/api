@@ -20,6 +20,10 @@ router.put("/rides/:id/checkout", asyncHandler(passengerAppController.checkoutRi
 router.get("/rides", asyncHandler(passengerAppController.listRides));
 router.get("/rides/:id", asyncHandler(passengerAppController.getRide));
 router.get("/rides/:id/status", asyncHandler(passengerAppController.getRideStatus));
+router.post(
+  "/rides/:rideId/rating",
+  asyncHandler(passengerAppController.rateDriver),
+);
 router.patch("/rides/:id/cancel", asyncHandler(passengerAppController.cancelRide));
 router.post(
   "/rides/:id/realtime-token",

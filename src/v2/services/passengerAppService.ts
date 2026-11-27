@@ -26,6 +26,7 @@ type ServiceErrorCode =
   | "VALIDATION_ERROR"
   | "PAYMENT_METHOD_NOT_FOUND"
   | "INVALID_RIDE_ID"
+  | "RATING_INVALID"
   | "FIREBASE_TOKEN_ERROR";
 
 type AddressInput = {
@@ -510,6 +511,40 @@ export const passengerAppService = {
       updatedAt: normalizeDateTime(ride.updatedAt || ride.completedAt || ride.acceptedAt || ride.requestedAt),
       verificationCode: ride.verificationCode || null,
     };
+  },
+
+  async rateDriver(passengerUserId: string, rideId: string, rating: unknown) {
+    const value = Number(rating);
+    if (!Number.isInteger(value) || value < 1 || value > 5) {
+      throw new PassengerAppServiceError(
+        422,
+        "RATING_INVALID",
+        "A avaliação deve estar entre 1 e 5 estrelas.",
+      );
+    }
+
+    const ride = await ensurePassengerRide(rideId, passengerUserId);
+    if (String(ride.status || "").toLowerCase() !== "completed") {
+      throw new PassengerAppServiceError(
+        422,
+        "RATING_INVALID",
+        "Só é possível avaliar uma corrida concluída.",
+      );
+    }
+    if (!ride.driver?.id) {
+      throw new PassengerAppServiceError(
+        422,
+        "RATING_INVALID",
+        "A corrida não possui motorista para avaliar.",
+      );
+    }
+
+    await Ride.updateOne(
+      { _id: rideId, passengerId: passengerUserId },
+      { $set: { "driver.rating": value, "driver.ratedAt": new Date() } },
+    );
+
+    return { success: true, rideId, rating: value };
   },
 
   async cancelRide(passengerUserId: string, rideId: string, reason?: string) {

@@ -107,6 +107,19 @@ export const passengerAppController = {
     }
   },
 
+  async rateDriver(req: Request, res: Response) {
+    try {
+      const payload = await passengerAppService.rateDriver(
+        req.user?.id as string,
+        req.params.rideId as string,
+        req.body?.rating,
+      );
+      res.status(200).json(payload);
+    } catch (error) {
+      handleError(res, error);
+    }
+  },
+
   async cancelRide(req: Request, res: Response) {
     try {
       const passengerUserId = req.user?.id as string;
