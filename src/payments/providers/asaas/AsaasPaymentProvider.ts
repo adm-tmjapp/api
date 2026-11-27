@@ -178,6 +178,15 @@ export class AsaasPaymentProvider implements PaymentProvider {
           expiryYear: input.card.expiryYear,
           ccv: input.card.ccv,
         },
+        creditCardHolderInfo: {
+          name: input.holderInfo.name,
+          email: input.holderInfo.email,
+          cpfCnpj: input.holderInfo.cpfCnpj,
+          postalCode: input.holderInfo.postalCode || undefined,
+          addressNumber: input.holderInfo.addressNumber || undefined,
+          phone: input.holderInfo.phone || undefined,
+        },
+        remoteIp: input.remoteIp || undefined,
       }),
     });
 

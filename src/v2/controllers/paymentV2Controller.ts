@@ -103,6 +103,12 @@ export const paymentV2Controller = {
   async tokenizePassengerCard(req: Request, res: Response) {
     try {
       const passengerId = req.user?.id as string;
+      const forwardedFor = req.headers["x-forwarded-for"];
+      const remoteIp = String(
+        Array.isArray(forwardedFor) ? forwardedFor[0] : forwardedFor || req.ip || "",
+      )
+        .split(",")[0]
+        .trim();
       const payload = await paymentOrchestrator.tokenizePassengerCard({
         userId: passengerId,
         holderName: String(req.body?.holderName || "").trim(),
@@ -112,6 +118,7 @@ export const paymentV2Controller = {
         ccv: String(req.body?.ccv || "").trim(),
         label: req.body?.label ? String(req.body.label).trim() : null,
         setAsDefault: !!req.body?.setAsDefault,
+        remoteIp: remoteIp || null,
       });
 
       res.status(201).json({

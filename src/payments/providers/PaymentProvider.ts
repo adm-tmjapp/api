@@ -31,6 +31,15 @@ export type PaymentProviderTokenizeCardInput = {
     expiryYear: string;
     ccv: string;
   };
+  holderInfo: {
+    name: string;
+    email: string;
+    cpfCnpj: string;
+    postalCode?: string | null;
+    addressNumber?: string | null;
+    phone?: string | null;
+  };
+  remoteIp?: string | null;
 };
 
 export type PaymentProviderTokenizeCardResult = {

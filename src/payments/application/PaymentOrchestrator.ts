@@ -23,6 +23,7 @@ type TokenizeCardInput = {
   ccv: string;
   label?: string | null;
   setAsDefault?: boolean;
+  remoteIp?: string | null;
 };
 
 type CreatePixPaymentInput = {
@@ -268,6 +269,11 @@ export const paymentOrchestrator = {
     paymentPolicyEngine.assertSavedCardAllowed(policy);
     ensureRequiredCardFields(input);
 
+    const user = await User.findById(input.userId).lean();
+    if (!user) {
+      throw new Error("Usuário não encontrado para salvar o cartão.");
+    }
+
     const provider = createPaymentProvider(policy.provider);
     const gatewayCustomer = await this.ensureProviderCustomer({
       userId: input.userId,
@@ -283,6 +289,15 @@ export const paymentOrchestrator = {
         expiryYear: input.expiryYear,
         ccv: input.ccv,
       },
+      holderInfo: {
+        name: user.name,
+        email: user.email,
+        cpfCnpj: ensurePaymentCustomerCpf(user.cpf),
+        postalCode: (user as any).address?.zipCode || null,
+        addressNumber: (user as any).address?.number || null,
+        phone: user.phone || null,
+      },
+      remoteIp: input.remoteIp,
     });
 
     const existingCard = await PassengerPaymentMethod.findOne({
@@ -589,6 +604,10 @@ export const paymentOrchestrator = {
       userId: input.passengerId,
       provider: provider.name,
     });
+    const passenger = await User.findById(input.passengerId).lean();
+    if (!passenger) {
+      throw new Error("Passageiro não encontrado para processar o cartão.");
+    }
 
     let paymentMethodDoc: any = null;
     let providerPaymentMethodToken = "";
@@ -638,6 +657,15 @@ export const paymentOrchestrator = {
       const tokenized = await provider.tokenizeCard({
         providerCustomerId: gatewayCustomer.providerCustomerId,
         card,
+        holderInfo: {
+          name: passenger.name || card.holderName,
+          email: passenger.email || "",
+          cpfCnpj: ensurePaymentCustomerCpf(passenger.cpf),
+          postalCode: (passenger as any).address?.zipCode || null,
+          addressNumber: (passenger as any).address?.number || null,
+          phone: passenger.phone || null,
+        },
+        remoteIp: input.remoteIp,
       });
 
       providerPaymentMethodToken = tokenized.providerPaymentMethodToken;
