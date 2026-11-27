@@ -714,6 +714,7 @@ export const driverDashboardService = {
     if (!mongoose.Types.ObjectId.isValid(rideId)) {
       throw new ServiceError(400, "INVALID_RIDE_ID", "Ride ID inválido.");
     }
+    await ensureDriverByUserId(driverUserId);
     const value = Number(rating);
     if (!Number.isInteger(value) || value < 1 || value > 5) {
       throw new ServiceError(
@@ -722,16 +723,25 @@ export const driverDashboardService = {
         "A avaliação deve estar entre 1 e 5 estrelas.",
       );
     }
-    const ride = await Ride.findOneAndUpdate(
+    const ride = await ensureDriverRide(rideId, driverUserId);
+    if (String((ride as any).status || "").toLowerCase() !== "completed") {
+      throw new ServiceError(
+        409,
+        "RIDE_INVALID_STATUS",
+        "Só é possível avaliar uma corrida concluída.",
+      );
+    }
+
+    const updatedRide = await Ride.findOneAndUpdate(
       { _id: rideId, "driver.id": driverUserId, status: "completed" },
       { $set: { "rider.rating": value, "rider.ratedAt": new Date() } },
       { new: true },
     ).lean();
-    if (!ride) {
+    if (!updatedRide) {
       throw new ServiceError(
-        404,
-        "RIDE_NOT_FOUND",
-        "Corrida concluída não encontrada.",
+        409,
+        "RIDE_INVALID_STATUS",
+        "Não foi possível registrar a avaliação no estado atual.",
       );
     }
     return { success: true, rideId, rating: value };
