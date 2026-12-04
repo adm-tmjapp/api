@@ -93,6 +93,17 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiErrorResponse'
+        '429':
+          description: Muitas tentativas de acesso
+          headers:
+            Retry-After:
+              description: Segundos até poder tentar novamente
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
 
   /auth/logout:
     post:
