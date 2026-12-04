@@ -3,6 +3,7 @@ import Driver from "../../models/Driver";
 import Ride from "../../models/Ride";
 import User from "../../models/User";
 import { OnboardingService } from "../../services/onboardingService";
+import { getAssignedVehicle } from "./assignedVehicle";
 
 type DriverAvailability = "ONLINE" | "OFFLINE";
 
@@ -496,9 +497,10 @@ export const driverDashboardService = {
       throw new ServiceError(404, "RIDE_NOT_FOUND", "Corrida não encontrada.");
     }
 
-    const driverUser = await User.findById(driverUserId)
-      .select("name phone profilePhoto")
-      .lean();
+    const [driverUser, assignedVehicle] = await Promise.all([
+      User.findById(driverUserId).select("name phone profilePhoto").lean(),
+      getAssignedVehicle(driverUserId, driver?.vehicle?.plate),
+    ]);
 
     const acceptedAt = new Date();
     const acceptedRide = await Ride.findOneAndUpdate(
@@ -515,6 +517,7 @@ export const driverDashboardService = {
         $set: {
           status: "accepted",
           acceptedAt,
+          assignedVehicle,
           "driver.id": driverUserId,
           "driver.name": (driverUser as any)?.name || undefined,
           "driver.phone_number": (driverUser as any)?.phone || undefined,
