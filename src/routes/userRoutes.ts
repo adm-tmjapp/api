@@ -1,5 +1,6 @@
 import { NextFunction, Router, Request, Response } from "express";
 import { UserController } from "../controllers/userController";
+import AuthController from "../controllers/authController";
 
 const router = Router();
 
@@ -19,7 +20,7 @@ const asyncHandler = (
   };
 };
 
-router.post("/users", asyncHandler(UserController.createUser));
+router.post("/users", asyncHandler(AuthController.register));
 router.get("/users/:id", asyncHandler(UserController.getUserById));
 router.put("/users/:id", asyncHandler(UserController.updateUser));
 router.put("/users/:id/photo", asyncHandler(UserController.updateProfilePhoto));

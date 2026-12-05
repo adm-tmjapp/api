@@ -1,11 +1,12 @@
 import { Request, Response } from "express";
 import AuthService from "../services/authService";
+import { RegistrationError } from "../services/registrationService";
 
 class AuthController {
   // 🧾 REGISTER
   async register(req: Request, res: Response) {
     try {
-      const { name, email, phone, password, role } = req.body;
+      const { name, email, phone, password, role, inviteCode } = req.body ?? {};
 
       const result = await AuthService.register({
         name,
@@ -13,6 +14,7 @@ class AuthController {
         phone,
         password,
         role,
+        inviteCode,
       });
 
       return res.status(201).json({
@@ -20,13 +22,14 @@ class AuthController {
         ...result,
       });
     } catch (error: any) {
-      const message = error.message || "Erro ao cadastrar usuário";
-      const statusCode = message.includes("cadastrado") ? 409 : 400;
-
-      return res.status(statusCode).json({
-        success: false,
-        message,
-      });
+      if (error instanceof RegistrationError) {
+        return res.status(error.status).json({ success: false, code: error.code, message: error.message });
+      }
+      if (error?.code === 11000) {
+        return res.status(409).json({ success: false, message: "E-mail já cadastrado" });
+      }
+      console.error("[registration] account creation failed", { errorType: error?.name });
+      return res.status(503).json({ success: false, message: "Cadastro temporariamente indisponível." });
     }
   }
 

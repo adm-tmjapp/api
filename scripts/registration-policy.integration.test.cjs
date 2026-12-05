@@ -1,0 +1,138 @@
+const assert = require("node:assert/strict");
+const { randomUUID, randomBytes } = require("node:crypto");
+const { test, before, after } = require("node:test");
+const express = require("express");
+const mongoose = require("mongoose");
+const jwt = require("jsonwebtoken");
+
+const uri = process.env.TMJ_REGISTRATION_TEST_MONGO || "";
+if (!/^mongodb:\/\/127\.0\.0\.1:\d+\/\?replicaSet=[A-Za-z0-9_-]+$/.test(uri)) {
+  throw new Error("Provide TMJ_REGISTRATION_TEST_MONGO pointing exclusively to a local test replica set, without a database name.");
+}
+
+process.env.JWT_SECRET = randomBytes(32).toString("hex");
+const firebase = require.resolve("../dist/config/firebase");
+require.cache[firebase] = { id: firebase, filename: firebase, loaded: true, exports: { default: {} } };
+
+const Invite = require("../dist/models/RegistrationInvite").default;
+const Policy = require("../dist/models/RegistrationPolicy").default;
+const User = require("../dist/models/User").default;
+const Audit = require("../dist/models/AdminAuditLog").default;
+
+let server, address, admin, formerAdmin;
+const as = (user, role = user.role) => jwt.sign({ id: String(user._id), role }, process.env.JWT_SECRET);
+const path = (role) => "/api/v2/admin/registration/" + role;
+const fixture = (role, extra = {}) => ({
+  name: "Conta fictícia", email: randomUUID() + "@example.invalid",
+  phone: "81" + randomBytes(8).toString("hex"), password: randomBytes(12).toString("hex"), role, ...extra,
+});
+async function call(url, method = "GET", data, token) {
+  const res = await fetch(address + url, {
+    method,
+    headers: { "Content-Type": "application/json", ...(token ? { Authorization: "Bearer " + token } : {}) },
+    ...(data ? { body: JSON.stringify(data) } : {}),
+  });
+  assert.match(res.headers.get("content-type") ?? "", /application\/json/);
+  return { status: res.status, body: await res.json(), cache: res.headers.get("cache-control") };
+}
+async function save(role, mode) {
+  const old = await call(path(role), "GET", undefined, as(admin));
+  assert.equal(old.status, 200);
+  return call(path(role), "PUT", { mode, revision: old.body.data.revision }, as(admin));
+}
+async function issue(role, quantity = 1) {
+  const result = await call(path(role) + "/invites", "POST", { quantity }, as(admin));
+  assert.equal(result.status, 201, JSON.stringify(result));
+  return result.body.data.codes;
+}
+const register = (role, extra, route = "/api/v2/auth/register") => call(route, "POST", fixture(role, extra));
+
+before(async () => {
+  await mongoose.connect(uri, { dbName: "tmj_registration_test_" + randomUUID().replaceAll("-", ""), serverSelectionTimeoutMS: 8000 });
+  await Promise.all([Invite.init(), Policy.init(), User.init(), Audit.init()]);
+  admin = await User.create({ ...fixture("admin"), authStatus: "ACTIVE" });
+  formerAdmin = await User.create({ ...fixture("passenger"), authStatus: "ACTIVE" });
+  const app = express();
+  app.use(express.json());
+  app.use("/api/v2/auth", require("../dist/v2/routes/authV2Routes").default);
+  app.use("/api/v2/admin", require("../dist/v2/routes/adminV2Routes").default);
+  app.use("/api/auth", require("../dist/routes/authRoutes").default);
+  app.use("/api/users", require("../dist/routes/userRoutes").default);
+  // Proof server for optionally loading the admin UI using the same fixture.
+  app.use((req, res) => res.status(404).json({ success: false }));
+  await new Promise(resolve => { server = app.listen(0, "127.0.0.1", resolve); });
+  address = "http://127.0.0.1:" + server.address().port;
+});
+after(async () => {
+  if (server) await new Promise(resolve => server.close(resolve));
+  if (mongoose.connection.readyState === 1) await mongoose.connection.dropDatabase();
+  await mongoose.disconnect();
+});
+
+test("defaults are paused and enforced on current and legacy public registration routes", async () => {
+  const pub = await call("/api/v2/auth/registration/passenger");
+  assert.deepEqual(pub.body.data, { role: "passenger", mode: "paused" });
+  assert.equal(pub.cache, "no-store");
+  for (const route of ["/api/v2/auth/register", "/api/auth/register", "/api/users/users"]) {
+    assert.equal((await register("passenger", {}, route)).body.code, "REGISTRATION_PAUSED");
+  }
+  assert.equal((await register("admin")).body.code, "INVALID_ROLE");
+});
+
+test("only currently active admins can change mode; opening one profile does not affect the other", async () => {
+  assert.equal((await call(path("passenger"), "PUT", {mode: "open", revision: 0})).status, 401);
+  assert.equal((await call(path("passenger"), "PUT", {mode: "open", revision: 0}, as(formerAdmin))).status, 403);
+  assert.equal((await call(path("passenger"), "PUT", {mode: "open", revision: 0}, as(formerAdmin, "admin"))).status, 403);
+  assert.equal((await save("passenger", "unknown")).status, 400);
+  assert.equal((await save("passenger", "open")).status, 200);
+  assert.equal((await call(path("passenger"), "PUT", {mode: "paused", revision: 0}, as(admin))).status, 409);
+  const passenger = await register("passenger");
+  assert.equal(passenger.status, 201, JSON.stringify(passenger));
+  assert.equal(passenger.body.user.role, "passenger");
+  assert.equal((await register("driver")).body.code, "REGISTRATION_PAUSED");
+  assert.ok(await Audit.exists({ action: "registration.mode.changed", adminUserId: admin._id, targetId: "passenger", "details.mode": "open" }));
+  assert.ok(await User.exists({ _id: passenger.body.user.id }));
+});
+
+test("two simultaneous redemptions of one code create exactly one user", async () => {
+  assert.equal((await save("passenger", "invite_only")).status, 200);
+  assert.equal((await save("driver", "invite_only")).status, 200);
+  assert.equal((await register("passenger")).body.code, "INVITE_REQUIRED");
+  const [code] = await issue("passenger");
+  assert.equal((await register("passenger", { inviteCode: "F".repeat(24) })).body.code, "INVITE_INVALID");
+  assert.equal((await register("driver", { inviteCode: code })).body.code, "INVITE_INVALID");
+  const responses = await Promise.all([
+    register("passenger", { inviteCode: code.toLowerCase() }),
+    register("passenger", { inviteCode: code }, "/api/users/users")
+  ]);
+  assert.deepEqual(responses.map(result => result.status).sort(), [201, 403], JSON.stringify(responses));
+  const list = await call(path("passenger") + "/invites", "GET", undefined, as(admin));
+  assert.equal(list.body.data.used, 1);
+  assert.equal(list.body.data.available, 0);
+  assert.ok(!JSON.stringify(list).includes(code));
+  assert.ok(!JSON.stringify(list).includes("codeHash"));
+});
+
+test("duplicate email leaves invite usable; driver remains pending email; pause does not consume codes", async () => {
+  const [code] = await issue("driver");
+  assert.equal((await register("driver", { inviteCode: code, email: admin.email })).status, 409);
+  assert.equal((await save("driver", "paused")).status, 200);
+  assert.equal((await register("driver", { inviteCode: code })).body.code, "REGISTRATION_PAUSED");
+  assert.equal((await save("driver", "invite_only")).status, 200);
+  const created = await register("driver", { inviteCode: code });
+  assert.equal(created.status, 201, JSON.stringify(created));
+  const user = await User.findById(created.body.user.id);
+  assert.equal(user.authStatus, "PENDING_EMAIL");
+  assert.equal(user.role, "driver");
+  assert.equal((await register("driver", { inviteCode: code })).body.code, "INVITE_INVALID");
+});
+
+test("expired and revoked invites are rejected without affecting other codes", async () => {
+  const [expire, revoke, valid] = await issue("passenger", 3);
+  await Invite.updateOne({ role: "passenger", codeSuffix: expire.slice(-4) }, { expiresAt: new Date(0) });
+  const inv = await Invite.findOne({ role: "passenger", codeSuffix: revoke.slice(-4) });
+  assert.equal((await call(path("passenger") + "/invites/" + inv.id, "DELETE", undefined, as(admin))).status, 200);
+  assert.equal((await register("passenger", { inviteCode: expire })).body.code, "INVITE_INVALID");
+  assert.equal((await register("passenger", { inviteCode: revoke })).body.code, "INVITE_INVALID");
+  assert.equal((await register("passenger", { inviteCode: valid })).status, 201);
+});

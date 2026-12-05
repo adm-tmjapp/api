@@ -12,9 +12,12 @@ import { adminBackofficeController } from "../controllers/adminBackofficeControl
 import { adminBackofficeService } from "../services/adminBackofficeService";
 import { adminPaymentSettingsController } from "../controllers/adminPaymentSettingsController";
 
+import { adminRegistrationRoutes } from "./registrationRoutes";
+
 const router = Router();
 
 router.use(authMiddleware("admin"));
+router.use("/registration", adminRegistrationRoutes);
 
 router.get("/users/:id", asyncHandler(UserController.getUserById));
 router.put("/users/:id", asyncHandler(UserController.updateUser));
