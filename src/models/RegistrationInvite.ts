@@ -9,6 +9,10 @@ const schema = new Schema({
   expiresAt: { type: Date, required: true },
   usedAt: { type: Date, default: null },
   usedBy: { type: Schema.Types.ObjectId, ref: "User" },
+  emailStatus: { type: String, enum: ["sending", "sent", "uncertain"], default: null },
+  emailReservedAt: { type: Date },
+  emailRequestedBy: { type: Schema.Types.ObjectId, ref: "User" },
+  emailSentAt: { type: Date },
   revokedAt: { type: Date, default: null },
 }, { timestamps: true });
 

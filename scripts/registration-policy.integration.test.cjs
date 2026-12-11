@@ -204,3 +204,65 @@ test("pausing registrations does not block login for existing fictitious account
     assert.equal(typeof login.body.token, "string");
   }
 });
+
+const emailAction = (role, act) => path(role) + "/invite-email/" + act;
+test("individual send requires review, rejects duplicate confirmation and uses the reviewed destination", async () => {
+  const { mailTransporter } = require("../dist/config/mail");
+  let calls = [];
+  const original = mailTransporter.sendMail;
+  mailTransporter.sendMail = async message => {
+    calls.push(message);
+    // Only the fake transport is reachable inside this test.
+    await new Promise(resolve => setTimeout(resolve, 30));
+    return { accepted: [message.to.address] };
+  };
+  try {
+    process.env.TMJ_PASSENGER_GOOGLE_PLAY_URL = "https://play.google.com/store/apps/details?id=test.tmj.passenger";
+    process.env.TMJ_PASSENGER_APP_STORE_URL = "https://apps.apple.com/br/app/test-passenger/id123456789";
+    delete process.env.TMJ_INVITE_EMAIL_ENABLED;
+    const [code] = await issue("passenger");
+    const input = { code, name: "<Ana teste>", email: "ana@example.invalid" };
+    const review = emailAction("passenger", "preview"), send = emailAction("passenger", "send");
+    assert.equal((await call(send, "POST", input, as(admin))).body.code, "INVITE_EMAIL_DISABLED");
+    assert.equal((await call(review, "POST", input, as(admin))).body.data.reviewToken, null);
+    assert.equal(calls.length, 0);
+
+    Object.assign(process.env, { TMJ_INVITE_EMAIL_ENABLED: "true", MAIL_HOST: "smtp.example.invalid", MAIL_USER: "fake", MAIL_PASS: "fake" });
+    const pausedReview = await call(review, "POST", input, as(admin));
+    assert.equal(pausedReview.body.data.canSend, false);
+    assert.match(pausedReview.body.data.reason, /Somente por convite/);
+    assert.equal((await save("passenger", "invite_only")).status, 200);
+    assert.equal((await call(emailAction("driver", "preview"), "POST", input, as(admin))).status, 409);
+    assert.equal((await call(review, "POST", input, as(formerAdmin, "admin"))).status, 403);
+    assert.equal((await call(review, "POST", { ...input, email: "a@example.invalid,b@example.invalid" }, as(admin))).status, 400);
+    const reviewed = (await call(review, "POST", input, as(admin))).body.data;
+    assert.equal(reviewed.recipient.email, input.email);
+    assert.equal(reviewed.parts.find(part => part.kind === "code").value, code);
+    assert.equal(reviewed.stores.length, 2);
+    assert.equal(calls.length, 0);
+    const attempted = { ...input, reviewToken: reviewed.reviewToken };
+    for (const bad of [{ ...input }, { ...attempted, name: "Outro" }, { ...attempted, email: "outro@example.invalid" }]) {
+      assert.equal((await call(send, "POST", bad, as(admin))).body.code, "INVITE_EMAIL_REVIEW_REQUIRED");
+    }
+    const results = await Promise.all([call(send, "POST", attempted, as(admin)), call(send, "POST", attempted, as(admin))]);
+    assert.deepEqual(results.map(res => res.status).sort(), [200, 409], JSON.stringify(results));
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].to.address, input.email);
+    assert.ok(calls[0].html.includes("&lt;Ana teste&gt;"));
+    assert.ok(calls[0].text.includes(code));
+    assert.equal(await Audit.countDocuments({ action: "registration.invite_email.accepted" }), 1);
+    assert.equal((await call(send, "POST", attempted, as(admin))).status, 409);
+    assert.equal(calls.length, 1);
+
+    const [code2] = await issue("passenger");
+    const second = { ...input, code: code2 };
+    const preview2 = (await call(review, "POST", second, as(admin))).body.data;
+    mailTransporter.sendMail = async () => { throw new Error("fictitious timeout"); };
+    assert.equal((await call(send, "POST", { ...second, reviewToken: preview2.reviewToken }, as(admin))).body.code, "INVITE_EMAIL_UNCONFIRMED");
+    assert.equal((await call(review, "POST", second, as(admin))).body.code, "INVITE_EMAIL_ALREADY_REQUESTED");
+    assert.equal(await Invite.countDocuments({ emailStatus: "uncertain" }), 1);
+  } finally {
+    mailTransporter.sendMail = original;
+    delete process.env.TMJ_INVITE_EMAIL_ENABLED;
+  }
+});

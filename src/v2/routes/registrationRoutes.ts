@@ -5,6 +5,7 @@ import {
   revokeRegistrationInvite, updateRegistrationPolicy,
 } from "../../services/registrationService";
 import { previewEmailTemplate, readEmailTemplate, saveEmailTemplate } from "../../services/registrationEmailTemplateService";
+import { reviewInviteEmail, sendInviteEmail } from "../../services/registrationInviteEmailService";
 import { RegistrationRole } from "../../models/RegistrationPolicy";
 
 function handle<T>(action: (req: Request, role: RegistrationRole) => Promise<T>, status = 200) {
@@ -68,4 +69,13 @@ adminRegistrationRoutes.put("/:role/email-template", handle(async (req, role) =>
 adminRegistrationRoutes.post("/:role/email-template/preview", handle(async (req, role) => {
   await requireRegistrationAdmin(req.user?.id);
   return previewEmailTemplate(role, req.body ?? {});
+}));
+
+adminRegistrationRoutes.post("/:role/invite-email/preview", handle(async (req, role) => {
+  const adminId = await requireRegistrationAdmin(req.user?.id);
+  return reviewInviteEmail(role, req.body ?? {}, adminId);
+}));
+adminRegistrationRoutes.post("/:role/invite-email/send", handle(async (req, role) => {
+  const adminId = await requireRegistrationAdmin(req.user?.id);
+  return sendInviteEmail(role, req.body ?? {}, adminId);
 }));

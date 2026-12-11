@@ -137,7 +137,7 @@ export async function registerWithPolicy<T>(
 export async function listRegistrationInvites(role: RegistrationRole) {
   const now = new Date();
   const [recent, issued, used, available, revoked] = await Promise.all([
-    Invite.find({ role }).select("codeSuffix createdAt expiresAt usedAt revokedAt").sort({ createdAt: -1 }).limit(50).lean(),
+    Invite.find({ role }).select("codeSuffix createdAt expiresAt usedAt revokedAt emailStatus").sort({ createdAt: -1 }).limit(50).lean(),
     Invite.countDocuments({ role }),
     Invite.countDocuments({ role, usedAt: { $ne: null } }),
     Invite.countDocuments({ role, usedAt: null, revokedAt: null, expiresAt: { $gt: now } }),
@@ -145,7 +145,7 @@ export async function listRegistrationInvites(role: RegistrationRole) {
   ]);
   return { issued, used, available, revoked, invites: recent.map(invite => ({
     id: String(invite._id), codeSuffix: invite.codeSuffix, createdAt: invite.createdAt,
-    expiresAt: invite.expiresAt, usedAt: invite.usedAt, status: inviteStatus(invite, now),
+    expiresAt: invite.expiresAt, usedAt: invite.usedAt, emailStatus: invite.emailStatus ?? null, status: inviteStatus(invite, now),
   })) };
 }
 

@@ -13,3 +13,9 @@ A API é a fonte de verdade para os perfis passageiro e motorista: convidado (`i
 - `PUT .../email-template` recebe `{subject, body, revision}`. Revisão desatualizada retorna 409; gravação e auditoria são atômicas.
 - `POST .../email-template/preview` recebe `{subject, body}` e retorna assunto, partes de texto/código, links e `sample: true`. Só emprega dados fictícios, sem ler códigos reais, criar convites ou enviar mensagens. O CRM renderiza texto, não HTML do usuário.
 - Configurar `TMJ_PASSENGER_GOOGLE_PLAY_URL`, `TMJ_PASSENGER_APP_STORE_URL`, `TMJ_DRIVER_GOOGLE_PLAY_URL` e `TMJ_DRIVER_APP_STORE_URL` com os mesmos destinos oficiais do site. Vazio ou inválido aparece como “link não configurado”; não há redirecionamento alternativo. As três rotas exigem administrador ativo.
+
+### Envio individual (opcional, desligado por padrão)
+- `POST .../:role/invite-email/preview` recebe código recém-gerado, nome e um e-mail. Retorna a mensagem real para revisão e um comprovante de revisão válido por cinco minutos. A revisão não dispara e-mail.
+- `POST .../:role/invite-email/send` recebe os mesmos dados e o comprovante. Exige administrador ativo, cadastro do perfil em Somente por convite, dois links oficiais, SMTP configurado e `TMJ_INVITE_EMAIL_ENABLED=true`. Vincula a confirmação ao operador, ao convite, ao destinatário, ao conteúdo renderizado e à revisão do modelo.
+- Não guarda o código, a mensagem nem o destinatário na auditoria de envio. A reserva atômica impede duplicidade, inclusive entre abas. Em resposta incerta ou queda após reservar, o convite fica protegido contra reenvio; conferir o provedor antes de emitir outro. O status “aceito” não confirma entrega.
+- Antes de ligar, validar o pipeline do SMTP com um destinatário interno aprovado. Não ativar envio em lote e não habilitar em produção sem concordar com a TMJ.

@@ -125,6 +125,10 @@ export function previewEmailTemplate(role: RegistrationRole, input: Input) {
       timeZone: "America/Recife", dateStyle: "short", timeStyle: "short",
     }).format(new Date(Date.now() + 7 * 86400000)),
   };
+  return { ...renderEmailTemplate(text, sample), stores: links(role), sample: true };
+}
+
+export function renderEmailTemplate(text: { subject: string; body: string }, sample: Record<string, string>) {
   const parts: Part[] = [];
   let offset = 0;
   for (const token of text.body.matchAll(variables)) {
@@ -136,5 +140,5 @@ export function previewEmailTemplate(role: RegistrationRole, input: Input) {
     offset = index + token[0].length;
   }
   if (offset < text.body.length) parts.push({ kind: "text", value: text.body.slice(offset) });
-  return { subject: text.subject.replace(variables, (_match, key) => sample[key]), parts, stores: links(role), sample: true };
+  return { subject: text.subject.replace(variables, (_match, key) => sample[key]), parts };
 }
