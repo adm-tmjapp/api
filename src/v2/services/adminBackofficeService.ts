@@ -15,6 +15,7 @@ import { driverDeviceTokenService } from "./driverDeviceTokenService";
 import { driverPushService } from "./driverPushService";
 import { OnboardingService } from "../../services/onboardingService";
 import VehicleService from "../../services/vehicleService";
+import { getDashboardDispatchMetrics } from "./adminDashboardDispatch";
 import { paymentOrchestrator } from "../../payments/application/PaymentOrchestrator";
 
 type AdminPeriod = "weekly" | "biweekly" | "monthly";
@@ -289,6 +290,7 @@ export const adminBackofficeService = {
     const now = new Date();
     const start = getPeriodStart(normalizedPeriod);
     const previousStart = getPreviousPeriodStart(start, normalizedPeriod);
+    const dispatchMetrics = getDashboardDispatchMetrics(start, now);
 
     const [
       rides,
@@ -361,6 +363,7 @@ export const adminBackofficeService = {
         timezone: "America/Recife",
       },
       updatedAt: now.toISOString(),
+      dispatchMetrics: await dispatchMetrics,
       stats: {
         totalRevenue: Number(
           currentRides
