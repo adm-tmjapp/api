@@ -7,3 +7,9 @@ A API é a fonte de verdade para os perfis passageiro e motorista: convidado (`i
 - As rotas de cadastro v2 e legadas seguem a mesma regra. Os apps consultam o modo e aceitam o código; o site institucional consulta a disponibilidade e encaminha ao app. Builds antigos não têm campo de convite; não iniciar a rodada com essas versões.
 - Produção: verificar que a base usa replica set e que o acesso administrativo está protegido. Publicar API/Web e instalar os novos builds em homologação antes de ativar convites. Confirmar que o login de contas existentes e a revisão de motorista não mudaram.
 - Teste local isolado em replica set: `npm run build`, depois `TMJ_REGISTRATION_TEST_MONGO='mongodb://127.0.0.1:PORT/?replicaSet=NAME' node --test scripts/registration-policy.integration.test.cjs`. A suíte cria e remove um banco local com nome aleatório.
+
+## Modelo de e-mail (Admin)
+- `GET /api/v2/admin/registration/:role/email-template` lê assunto, mensagem, revisão e os links de loja. Sem modelo salvo, devolve o padrão do perfil, revisão 0.
+- `PUT .../email-template` recebe `{subject, body, revision}`. Revisão desatualizada retorna 409; gravação e auditoria são atômicas.
+- `POST .../email-template/preview` recebe `{subject, body}` e retorna assunto, partes de texto/código, links e `sample: true`. Só emprega dados fictícios, sem ler códigos reais, criar convites ou enviar mensagens. O CRM renderiza texto, não HTML do usuário.
+- Configurar `TMJ_PASSENGER_GOOGLE_PLAY_URL`, `TMJ_PASSENGER_APP_STORE_URL`, `TMJ_DRIVER_GOOGLE_PLAY_URL` e `TMJ_DRIVER_APP_STORE_URL` com os mesmos destinos oficiais do site. Vazio ou inválido aparece como “link não configurado”; não há redirecionamento alternativo. As três rotas exigem administrador ativo.

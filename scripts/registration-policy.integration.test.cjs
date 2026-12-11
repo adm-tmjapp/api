@@ -136,3 +136,71 @@ test("expired and revoked invites are rejected without affecting other codes", a
   assert.equal((await register("passenger", { inviteCode: revoke })).body.code, "INVITE_INVALID");
   assert.equal((await register("passenger", { inviteCode: valid })).status, 201);
 });
+
+const templates = role => path(role) + "/email-template";
+test("email templates require an active admin and default independently by role", async () => {
+  const endpoint = templates("passenger");
+  for (const [method, url, body] of [
+    ["GET", endpoint, undefined], ["PUT", endpoint, { subject: "x" }], ["POST", endpoint + "/preview", { subject: "x" }],
+  ]) {
+    assert.equal((await call(url, method, body)).status, 401);
+    assert.equal((await call(url, method, body, as(formerAdmin, "admin"))).status, 403);
+  }
+  const passenger = await call(endpoint, "GET", undefined, as(admin));
+  const driver = await call(templates("driver"), "GET", undefined, as(admin));
+  assert.equal(passenger.cache, "no-store");
+  assert.equal(passenger.body.data.revision, 0);
+  assert.equal(driver.body.data.role, "driver");
+  assert.equal(driver.body.data.revision, 0);
+});
+
+test("preview renders sample only, validates store destinations and does not write", async () => {
+  const endpoint = templates("passenger");
+  const settings = (await call(endpoint, "GET", undefined, as(admin))).body.data;
+  const count = await Invite.countDocuments();
+  const audits = await Audit.countDocuments();
+  process.env.TMJ_PASSENGER_GOOGLE_PLAY_URL = "https://play.google.com/store/apps/details?id=org.tmj.example&referrer=ignored";
+  process.env.TMJ_PASSENGER_APP_STORE_URL = "https://invalid.example/br/app/tmj/id1234";
+  const draft = { subject: "Teste {{perfil}}", body: settings.body, code: "NOT-A-SAMPLE", recipient: "outside@example.invalid" };
+  const preview = await call(endpoint + "/preview", "POST", draft, as(admin));
+  assert.equal(preview.status, 200);
+  assert.equal(preview.body.data.subject, "Teste Passageiro");
+  assert.equal(preview.body.data.sample, true);
+  assert.deepEqual(preview.body.data.parts.find(p => p.kind === "code"), { kind: "code", value: "TMJ-EXEMPLO" });
+  assert.equal(preview.body.data.stores[0].url, "https://play.google.com/store/apps/details?id=org.tmj.example");
+  assert.equal(preview.body.data.stores[1].url, null);
+  assert.equal(await Invite.countDocuments(), count);
+  assert.equal(await Audit.countDocuments(), audits);
+  assert.equal((await call(endpoint, "GET", undefined, as(admin))).body.data.subject, settings.subject);
+  assert.equal((await call(endpoint + "/preview", "POST", { ...draft, body: settings.body.replace("{{codigo}}", "") }, as(admin))).status, 400);
+  assert.equal((await call(endpoint + "/preview", "POST", { ...draft, subject: "{{unknown}}" }, as(admin))).status, 400);
+  assert.equal((await call(endpoint + "/preview", "POST", { ...draft, subject: "Linha 1\nLinha 2" }, as(admin))).status, 400);
+});
+
+test("saving persists one revision, rejects stale changes and audits without storing the message", async () => {
+  const endpoint = templates("passenger");
+  const initial = (await call(endpoint, "GET", undefined, as(admin))).body.data;
+  const draft = { subject: "Convite exclusivo {{perfil}}", body: initial.body, revision: 0 };
+  const results = await Promise.all([call(endpoint, "PUT", draft, as(admin)), call(endpoint, "PUT", draft, as(admin))]);
+  assert.deepEqual(results.map(res => res.status).sort(), [200, 409], JSON.stringify(results));
+  const saved = (await call(endpoint, "GET", undefined, as(admin))).body.data;
+  assert.equal(saved.revision, 1);
+  assert.equal(saved.subject, draft.subject);
+  const audit = await Audit.find({ action: "registration.email_template.saved", targetId: "passenger" }).lean();
+  assert.equal(audit.length, 1);
+  assert.deepEqual(audit[0].details, { revision: 1 });
+  assert.equal((await call(templates("driver"), "GET", undefined, as(admin))).body.data.revision, 0);
+});
+
+test("pausing registrations does not block login for existing fictitious accounts", async () => {
+  const bcrypt = require("bcryptjs");
+  for (const role of ["passenger", "driver"]) {
+    assert.equal((await save(role, "paused")).status, 200);
+    const credentials = fixture(role);
+    await User.create({ ...credentials, password: await bcrypt.hash(credentials.password, 4), authStatus: "ACTIVE" });
+    const login = await call("/api/v2/auth/login", "POST", { email: credentials.email, password: credentials.password });
+    assert.equal(login.status, 200, JSON.stringify(login));
+    assert.equal(login.body.user.role, role);
+    assert.equal(typeof login.body.token, "string");
+  }
+});

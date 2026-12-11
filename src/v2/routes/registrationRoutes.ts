@@ -4,6 +4,7 @@ import {
   registrationPolicy, RegistrationError, requireRegistrationAdmin,
   revokeRegistrationInvite, updateRegistrationPolicy,
 } from "../../services/registrationService";
+import { previewEmailTemplate, readEmailTemplate, saveEmailTemplate } from "../../services/registrationEmailTemplateService";
 import { RegistrationRole } from "../../models/RegistrationPolicy";
 
 function handle<T>(action: (req: Request, role: RegistrationRole) => Promise<T>, status = 200) {
@@ -53,4 +54,18 @@ adminRegistrationRoutes.delete("/:role/invites/:inviteId", handle(async (req, ro
   const adminId = await requireRegistrationAdmin(req.user?.id);
   await revokeRegistrationInvite(role, String(req.params.inviteId), adminId);
   return { revoked: true };
+}));
+
+
+adminRegistrationRoutes.get("/:role/email-template", handle(async (req, role) => {
+  await requireRegistrationAdmin(req.user?.id);
+  return readEmailTemplate(role);
+}));
+adminRegistrationRoutes.put("/:role/email-template", handle(async (req, role) => {
+  const adminId = await requireRegistrationAdmin(req.user?.id);
+  return saveEmailTemplate(role, req.body ?? {}, adminId);
+}));
+adminRegistrationRoutes.post("/:role/email-template/preview", handle(async (req, role) => {
+  await requireRegistrationAdmin(req.user?.id);
+  return previewEmailTemplate(role, req.body ?? {});
 }));
