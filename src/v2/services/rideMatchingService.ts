@@ -2,6 +2,7 @@ import Driver from "../../models/Driver";
 import Ride from "../../models/Ride";
 import RideDispatchAttempt from "../../models/RideDispatchAttempt";
 import { driverDeviceTokenService } from "./driverDeviceTokenService";
+import { friendDriverFilter } from "./friendRide";
 import { driverPushService } from "./driverPushService";
 
 function parsePositiveNumberEnv(name: string, fallback: number) {
@@ -97,8 +98,12 @@ export const rideMatchingService = {
     }
 
     const freshnessLimit = new Date(Date.now() - LOCATION_FRESHNESS_MS);
+    const friendId = (ride as any).friendDriverUserId;
+    if (friendId && process.env.FRIEND_RIDE_ENABLED !== "true") {
+      return { success: false, code: "FRIEND_DRIVER_UNAVAILABLE" };
+    }
     const drivers = (await Driver.find({
-      isAvailable: true,
+      ...(friendId ? friendDriverFilter(String(friendId)) : { isAvailable: true }),
       lastLocationAt: { $gte: freshnessLimit },
       location: {
         $near: {
@@ -117,50 +122,68 @@ export const rideMatchingService = {
       .map((driver) => String(driver.userId || ""))
       .filter(Boolean);
 
+    if (friendId) {
+      if (candidateDriverUserIds.length !== 1) {
+        return { success: false, code: "FRIEND_DRIVER_UNAVAILABLE" };
+      }
+      const updated = await Ride.updateOne(
+        { _id: rideId, status: "pending", friendDriverUserId: friendId, friendOfferUntil: null },
+        { $set: { friendOfferUntil: new Date(Date.now() + DISPATCH_TIMEOUT_MS) } },
+      );
+      if (updated.modifiedCount !== 1) return { success: false, code: "FRIEND_OFFER_ALREADY_STARTED" };
+    }
+
     console.info("[rideMatchingService.startDispatch] matching candidates loaded", {
       rideId,
       candidateCount: candidateDriverUserIds.length,
       radiusKm: INITIAL_RADIUS_KM,
     });
 
-    const dispatchRound =
-      (await RideDispatchAttempt.countDocuments({ rideId })) + 1;
+    let dispatchRound = 0;
     const startedAt = new Date();
     const expiresAt = new Date(startedAt.getTime() + DISPATCH_TIMEOUT_MS);
+    let notifiedDriverUserIds: string[] = [];
+    try {
+      dispatchRound = (await RideDispatchAttempt.countDocuments({ rideId })) + 1;
+      const attempt = await RideDispatchAttempt.create({
+        rideId,
+        dispatchRound,
+        radiusKm: INITIAL_RADIUS_KM,
+        candidateDriverUserIds,
+        notifiedDriverUserIds: [],
+        status: "OPEN",
+        startedAt,
+        expiresAt,
+      });
 
-    const attempt = await RideDispatchAttempt.create({
-      rideId,
-      dispatchRound,
-      radiusKm: INITIAL_RADIUS_KM,
-      candidateDriverUserIds,
-      notifiedDriverUserIds: [],
-      status: "OPEN",
-      startedAt,
-      expiresAt,
-    });
+      const tokens = friendId && !(await Driver.exists(friendDriverFilter(String(friendId))))
+        ? [] : await driverDeviceTokenService.listActiveTokens(candidateDriverUserIds);
+      console.info("[rideMatchingService.startDispatch] active tokens loaded", {
+        rideId,
+        candidateCount: candidateDriverUserIds.length,
+        tokenCount: tokens.length,
+      });
+      const notifications = await driverPushService.sendNewRideRequest(
+        tokens.map((item) => ({
+          driverUserId: String(item.driverUserId),
+          token: item.token,
+        })),
+        {
+          rideId: String((ride as any)._id),
+          pickupAddress: pickup.address,
+          distanceKm: Number((ride as any)?.route?.distance_km || 0),
+          etaMin: Number((ride as any)?.route?.duration_min || 0),
+          price: parseRidePrice(ride),
+        },
+      );
 
-    const tokens = await driverDeviceTokenService.listActiveTokens(candidateDriverUserIds);
-    console.info("[rideMatchingService.startDispatch] active tokens loaded", {
-      rideId,
-      candidateCount: candidateDriverUserIds.length,
-      tokenCount: tokens.length,
-    });
-    const notifications = await driverPushService.sendNewRideRequest(
-      tokens.map((item) => ({
-        driverUserId: String(item.driverUserId),
-        token: item.token,
-      })),
-      {
-        rideId: String((ride as any)._id),
-        pickupAddress: pickup.address,
-        distanceKm: Number((ride as any)?.route?.distance_km || 0),
-        etaMin: Number((ride as any)?.route?.duration_min || 0),
-        price: parseRidePrice(ride),
-      },
-    );
-
-    attempt.notifiedDriverUserIds = notifications.notifiedDriverUserIds as any;
-    await attempt.save();
+      notifiedDriverUserIds = notifications.notifiedDriverUserIds;
+      attempt.notifiedDriverUserIds = notifiedDriverUserIds as any;
+      await attempt.save();
+    } catch (error) {
+      if (!friendId) throw error;
+      console.warn("[rideMatchingService] private offer available by polling; push or bookkeeping failed", { rideId });
+    }
 
     return {
       success: true,
@@ -181,10 +204,10 @@ export const rideMatchingService = {
             Number.isFinite(lat) && Number.isFinite(lng)
               ? Number(distanceKm(pickup.lat, pickup.lng, lat, lng).toFixed(2))
               : null,
-          notified: notifications.notifiedDriverUserIds.includes(driverUserId),
+          notified: notifiedDriverUserIds.includes(driverUserId),
         };
       }),
-      notifiedDriverUserIds: notifications.notifiedDriverUserIds,
+      notifiedDriverUserIds,
     };
   },
 };

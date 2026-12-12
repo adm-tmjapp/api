@@ -3,6 +3,7 @@ import Driver from "../../models/Driver";
 import Ride from "../../models/Ride";
 import User from "../../models/User";
 import { OnboardingService } from "../../services/onboardingService";
+import { offerVisibility } from "./friendRide";
 import { getAssignedVehicle } from "./assignedVehicle";
 
 type DriverAvailability = "ONLINE" | "OFFLINE";
@@ -305,10 +306,14 @@ async function ensureDriverRide(
 }
 
 export const driverDashboardService = {
-  async getPendingRides(filters: PendingRideFilters) {
+  async getPendingRides(filters: PendingRideFilters, driverUserId?: string) {
     const limit = normalizeLimit(filters.limit);
     const offset = normalizeOffset(filters.offset);
     const query = buildBasePendingFilters(filters);
+    const driver = driverUserId
+      ? await Driver.exists({ userId: driverUserId, acceptsFriendRides: true, isAvailable: true })
+      : null;
+    query.$or = offerVisibility(driver ? driverUserId : undefined);
 
     const rides = (await Ride.find(query)
       .sort({ requestedAt: -1, _id: -1 })
@@ -357,7 +362,7 @@ export const driverDashboardService = {
       ...filters,
       limit: DASHBOARD_RECENT_RIDES_LIMIT,
       offset: 0,
-    });
+    }, driverUserId);
 
     const currentRide = await findCurrentRide(driverUserId);
 
@@ -521,10 +526,13 @@ export const driverDashboardService = {
       {
         _id: rideId,
         status: "pending",
-        $or: [
-          { "driver.id": { $exists: false } },
-          { "driver.id": null },
-          { "driver.id": "" },
+        $and: [
+          { $or: offerVisibility(driver?.acceptsFriendRides ? driverUserId : undefined) },
+          { $or: [
+            { "driver.id": { $exists: false } },
+            { "driver.id": null },
+            { "driver.id": "" },
+          ] },
         ],
       },
       {

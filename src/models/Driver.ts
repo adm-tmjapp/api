@@ -15,6 +15,7 @@ export interface IDriver extends Document {
     coordinates: number[];
   };
   isAvailable: boolean;
+  acceptsFriendRides?: boolean;
   lastLocationAt?: Date | null;
   lastHeading?: number | null;
   lastSpeed?: number | null;
@@ -35,6 +36,7 @@ const DriverSchema = new Schema<IDriver>({
     coordinates: { type: [Number], required: true },
   },
   isAvailable: { type: Boolean, default: true },
+  acceptsFriendRides: { type: Boolean, default: false },
   lastLocationAt: { type: Date, default: null, index: true },
   lastHeading: { type: Number, default: null },
   lastSpeed: { type: Number, default: null },

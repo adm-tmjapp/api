@@ -196,6 +196,26 @@ router.patch(
   asyncHandler(driverDashboardController.updateAvailability),
 );
 
+router.get("/friend-ride/preference", authMiddleware("driver"), asyncHandler(async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  if (!req.user?.id) { res.sendStatus(401); return; }
+  const driver = await Driver.findOne({ userId: req.user.id }).select("acceptsFriendRides").lean();
+  if (!driver) { res.sendStatus(404); return; }
+  res.json({ enabled: driver.acceptsFriendRides === true });
+}));
+
+router.put("/friend-ride/preference", authMiddleware("driver"), asyncHandler(async (req, res) => {
+  if (!req.user?.id) { res.sendStatus(401); return; }
+  if (typeof req.body?.enabled !== "boolean") { res.sendStatus(422); return; }
+  const driver = await Driver.findOneAndUpdate(
+    { userId: req.user.id },
+    { $set: { acceptsFriendRides: req.body.enabled } },
+    { new: true, projection: { acceptsFriendRides: 1 } },
+  ).lean();
+  if (!driver) { res.sendStatus(404); return; }
+  res.json({ enabled: driver.acceptsFriendRides === true });
+}));
+
 router.post("/location", asyncHandler(driverLocationController.update));
 
 router.post(

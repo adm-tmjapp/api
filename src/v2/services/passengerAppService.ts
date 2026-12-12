@@ -8,6 +8,7 @@ import RideLocationSnapshot from "../../models/RideLocationSnapshot";
 import User from "../../models/User";
 import { calculateDistanceAndDuration, getAvailableProducts } from "../../services/routeService";
 import DriverDocumentService from "../../services/driverDocumentService";
+import { isFriendDriverAvailable, verifyFriendSelection } from "./friendRide";
 import { rideMatchingService } from "./rideMatchingService";
 import { paymentOrchestrator } from "../../payments/application/PaymentOrchestrator";
 
@@ -19,6 +20,9 @@ const QUOTE_TIMEOUT_MS = Number(
 );
 
 type ServiceErrorCode =
+  | "FRIEND_DRIVER_UNAVAILABLE"
+  | "FRIEND_PAYMENT_UNAVAILABLE"
+  | "FRIEND_ALREADY_REQUESTED"
   | "PASSENGER_NOT_FOUND"
   | "RIDE_NOT_FOUND"
   | "RIDE_NOT_OWNED"
@@ -392,6 +396,14 @@ export const passengerAppService = {
       );
     }
 
+    const wantsFriend = body?.ride_mode === "friend" || body?.friend_selection != null ||
+      body?.preferred_driver_id != null || body?.preferred_driver_phone != null;
+    const friendDriverUserId = wantsFriend ? verifyFriendSelection(passengerUserId, body?.friend_selection) : null;
+    if (wantsFriend && (process.env.FRIEND_RIDE_ENABLED !== "true" || !friendDriverUserId || !(await isFriendDriverAvailable(friendDriverUserId)))) {
+      throw new PassengerAppServiceError(409, "FRIEND_DRIVER_UNAVAILABLE",
+        "Motorista indisponível. Busque novamente ou escolha Corrida comum.");
+    }
+
     const route = calculateDistanceAndDuration(
       pickupLocation.coordinates,
       destinationLocation.coordinates,
@@ -401,6 +413,7 @@ export const passengerAppService = {
 
     const ride = await Ride.create({
       passengerId: passengerUserId,
+      friendDriverUserId,
       rider: { id: passengerUserId },
       pickup_location: pickupLocation,
       destination_location: destinationLocation,
@@ -424,6 +437,10 @@ export const passengerAppService = {
       applyRideCheckoutData(ride, body);
       await ride.save();
       dispatch = await buildDispatchPayload(ride);
+      if (friendDriverUserId && dispatch?.success !== true) {
+        throw new PassengerAppServiceError(409, "FRIEND_DRIVER_UNAVAILABLE",
+          "Motorista indisponível. Busque novamente ou escolha Corrida comum.");
+      }
     }
 
     return {
@@ -456,6 +473,20 @@ export const passengerAppService = {
       );
     }
 
+    if (rideDoc.friendDriverUserId) {
+      if (String(body?.payment_method || "").toUpperCase() !== "CASH" || body?.deferDispatch) {
+        throw new PassengerAppServiceError(422, "FRIEND_PAYMENT_UNAVAILABLE",
+          "No teste da Corrida Amigo, selecione pagamento em dinheiro.");
+      }
+      if (!(await isFriendDriverAvailable(String(rideDoc.friendDriverUserId)))) {
+        throw new PassengerAppServiceError(409, "FRIEND_DRIVER_UNAVAILABLE",
+          "Motorista indisponível. Busque novamente ou escolha Corrida comum.");
+      }
+      if (rideDoc.status !== "pending" || rideDoc.friendOfferUntil) {
+        throw new PassengerAppServiceError(409, "FRIEND_ALREADY_REQUESTED",
+          "A solicitação já foi enviada. Volte para acompanhar a corrida.");
+      }
+    }
     applyRideCheckoutData(rideDoc, body, ride);
 
     const paymentMethod = String(body?.payment_method || "").toUpperCase();
@@ -471,6 +502,10 @@ export const passengerAppService = {
         ? await buildDispatchPayload(rideDoc)
         : null;
 
+    if (rideDoc.friendDriverUserId && dispatch?.success !== true) {
+      throw new PassengerAppServiceError(409, "FRIEND_DRIVER_UNAVAILABLE",
+        "Motorista indisponível. Busque novamente ou escolha Corrida comum.");
+    }
     return {
       message: "Produto e método de pagamento atualizados com sucesso",
       ride: buildRideDetailPayload(rideDoc.toObject()),

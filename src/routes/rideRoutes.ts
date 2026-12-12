@@ -239,7 +239,8 @@ router.get("/by-status", authMiddleware(), (req, res) => {
   if (!Array.isArray(status)) {
     status = [status];
   }
-  Ride.find({ status: { $in: status } })
+  // Corrida Amigo é privada e só aparece nas rotas V2 apropriadas.
+  Ride.find({ status: { $in: status }, friendDriverUserId: null })
     .then((rides) => {
       res.json(rides);
     })

@@ -7,12 +7,42 @@ import { paymentV2Controller } from "../controllers/paymentV2Controller";
 import { createRideChatController } from "../controllers/rideChatController";
 import { passengerDeviceTokenController } from "../controllers/passengerDeviceTokenController";
 
+import { lookupFriendDriver } from "../services/friendRide";
+
 const router = Router();
+const lookupAttempts = new Map<string, number>();
+let lookupWindowEnd = 0;
 const upload = multer({ storage: multer.memoryStorage() });
 
 router.use(authMiddleware("passenger"));
 
 const passengerChatController = createRideChatController("passenger");
+
+router.post("/friend-ride/lookup", asyncHandler(async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  if (process.env.FRIEND_RIDE_ENABLED !== "true") {
+    res.status(404).json({ message: "Busca de motorista indisponível." });
+    return;
+  }
+  const now = Date.now();
+  if (now >= lookupWindowEnd) {
+    lookupAttempts.clear();
+    lookupWindowEnd = now + 60_000;
+  }
+  const id = req.user?.id;
+  if (!id) {
+    res.sendStatus(401);
+    return;
+  }
+  const attempts = lookupAttempts.get(id) || 0;
+  if (attempts >= 5 || (!attempts && lookupAttempts.size >= 10_000)) {
+    res.setHeader("Retry-After", Math.ceil((lookupWindowEnd - now) / 1000));
+    res.status(429).json({ message: "Aguarde um minuto antes de buscar novamente." });
+    return;
+  }
+  lookupAttempts.set(id, attempts + 1);
+  res.json({ driver: await lookupFriendDriver(id, req.body?.phone) });
+}));
 
 router.post("/rides/request", asyncHandler(passengerAppController.createRide));
 router.post("/rides", asyncHandler(passengerAppController.createRide));
