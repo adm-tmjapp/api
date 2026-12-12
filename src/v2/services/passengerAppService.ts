@@ -1,3 +1,4 @@
+import { prepareRatingFeedback, saveRatingFeedback } from "./rideRatingFeedback";
 import mongoose from "mongoose";
 import admin from "../../config/firebase";
 import PassengerNotification from "../../models/PassengerNotification";
@@ -30,6 +31,8 @@ type ServiceErrorCode =
   | "VALIDATION_ERROR"
   | "PAYMENT_METHOD_NOT_FOUND"
   | "INVALID_RIDE_ID"
+  | "COMMENT_INVALID"
+  | "COMMENT_UNAVAILABLE"
   | "RATING_INVALID"
   | "FIREBASE_TOKEN_ERROR";
 
@@ -550,7 +553,7 @@ export const passengerAppService = {
     };
   },
 
-  async rateDriver(passengerUserId: string, rideId: string, rating: unknown) {
+  async rateDriver(passengerUserId: string, rideId: string, rating: unknown, comment?: unknown) {
     const value = Number(rating);
     if (!Number.isInteger(value) || value < 1 || value > 5) {
       throw new PassengerAppServiceError(
@@ -576,12 +579,20 @@ export const passengerAppService = {
       );
     }
 
-    await Ride.updateOne(
-      { _id: rideId, passengerId: passengerUserId },
+    const feedback = prepareRatingFeedback(comment, (status, code, message) =>
+      new PassengerAppServiceError(status, code, message));
+
+    const updated = await Ride.updateOne(
+      { _id: rideId, status: "completed", "driver.id": ride.driver.id,
+        $or: [{ passengerId: passengerUserId }, { passengerId: null, "rider.id": passengerUserId }] },
       { $set: { "driver.rating": value, "driver.ratedAt": new Date() } },
     );
 
-    return { success: true, rideId, rating: value };
+    if (!updated.matchedCount) {
+      throw new PassengerAppServiceError(409, "RATING_INVALID", "Não foi possível registrar a avaliação no estado atual.");
+    }
+    if (feedback) await saveRatingFeedback(rideId, "passenger", feedback);
+    return { success: true, rideId, rating: value, ...(feedback && { commentSaved: true }) };
   },
 
   async cancelRide(passengerUserId: string, rideId: string, reason?: string) {

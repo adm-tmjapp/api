@@ -1,3 +1,4 @@
+import { prepareRatingFeedback, saveRatingFeedback } from "./rideRatingFeedback";
 import mongoose from "mongoose";
 import Driver from "../../models/Driver";
 import Ride from "../../models/Ride";
@@ -27,6 +28,8 @@ type ServiceErrorCode =
   | "DRIVER_OFFLINE"
   | "RIDE_NOT_ASSIGNED"
   | "RIDE_INVALID_STATUS"
+  | "COMMENT_INVALID"
+  | "COMMENT_UNAVAILABLE"
   | "RATING_INVALID";
 
 export class ServiceError extends Error {
@@ -735,7 +738,7 @@ export const driverDashboardService = {
     };
   },
 
-  async ratePassenger(driverUserId: string, rideId: string, rating: unknown) {
+  async ratePassenger(driverUserId: string, rideId: string, rating: unknown, comment?: unknown) {
     if (!mongoose.Types.ObjectId.isValid(rideId)) {
       throw new ServiceError(400, "INVALID_RIDE_ID", "Ride ID inválido.");
     }
@@ -757,6 +760,9 @@ export const driverDashboardService = {
       );
     }
 
+    const feedback = prepareRatingFeedback(comment, (status, code, message) =>
+      new ServiceError(status, code, message));
+
     const updatedRide = await Ride.findOneAndUpdate(
       { _id: rideId, "driver.id": driverUserId, status: "completed" },
       { $set: { "rider.rating": value, "rider.ratedAt": new Date() } },
@@ -769,6 +775,7 @@ export const driverDashboardService = {
         "Não foi possível registrar a avaliação no estado atual.",
       );
     }
-    return { success: true, rideId, rating: value };
+    if (feedback) await saveRatingFeedback(rideId, "driver", feedback);
+    return { success: true, rideId, rating: value, ...(feedback && { commentSaved: true }) };
   },
 };

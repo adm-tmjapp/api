@@ -168,6 +168,7 @@ export const driverDashboardController = {
         req.user?.id as string,
         req.params.rideId as string,
         req.body?.rating,
+        req.body?.comment,
       );
       res.status(200).json(payload);
     } catch (error) {

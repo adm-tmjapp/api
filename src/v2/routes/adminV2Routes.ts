@@ -1,3 +1,6 @@
+import { Types } from "mongoose";
+import User from "../../models/User";
+import { mayReadRatingFeedback, listRatingFeedback } from "../services/rideRatingFeedback";
 import { Router } from "express";
 import authMiddleware from "../../middlewares/authMiddleware";
 import { UserController } from "../../controllers/userController";
@@ -244,6 +247,21 @@ router.put(
 router.get("/rides", asyncHandler(adminBackofficeController.listRides));
 router.post("/rides/:id/cancel", asyncHandler(adminBackofficeController.cancelRide));
 router.post("/rides/:id/reassign", asyncHandler(adminBackofficeController.reassignDriver));
+router.get("/rides/:id/rating-feedback", asyncHandler(async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  const id = req.user?.id;
+  if (!mayReadRatingFeedback(id, req.user?.role) ||
+      !(await User.exists({ _id: id, role: "admin", authStatus: "ACTIVE" }))) {
+    res.status(403).json({ success: false, message: "Acesso não autorizado" });
+    return;
+  }
+  const rideId = req.params.id;
+  if (typeof rideId !== "string" || !Types.ObjectId.isValid(rideId)) {
+    res.status(400).json({ success: false, message: "Corrida inválida" });
+    return;
+  }
+  res.json({ feedback: await listRatingFeedback(rideId) });
+}));
 router.get("/rides/:id", asyncHandler(adminBackofficeController.getRideDetails));
 
 router.delete(
