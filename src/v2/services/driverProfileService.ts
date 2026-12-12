@@ -15,6 +15,7 @@ type DriverProfileDocumentPayload = {
   uploadedAt: string | null;
   reviewedAt: string | null;
   reason: string | null;
+  resubmissionId?: string;
 };
 
 type DriverProfileUpdateInput = {
@@ -197,7 +198,7 @@ async function getLatestDocument(
   const query: Record<string, unknown> = { user: userId, type };
   if (side) query.side = side;
 
-  return DriverDocument.findOne(query).sort({ updatedAt: -1, createdAt: -1 }).lean();
+  return DriverDocument.findOne(query).sort({ updatedAt: -1, createdAt: -1, _id: -1 }).lean();
 }
 
 function toIsoDateTime(value?: Date | string | null) {
@@ -229,6 +230,9 @@ function buildDocumentPayload(
     uploadedAt: toIsoDateTime(doc?.updatedAt || doc?.createdAt) || null,
     reviewedAt: toIsoDateTime(doc?.reviewedAt) || null,
     reason: doc?.rejectionReason || null,
+    ...(doc?.status === "REJECTED" && doc?._id
+      ? { resubmissionId: String(doc._id) }
+      : {}),
   };
 }
 

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import DriverDocument, { IDriverDocument } from "../models/DriverDocument";
 import mongoose from "mongoose";
 import { Storage } from "@google-cloud/storage";
@@ -116,6 +117,37 @@ export class DriverDocumentService {
     });
 
     return buildStorageFileUrl(bucket.name, key);
+  }
+
+
+  static async stageFile(file: any, user?: string) {
+    if (!file) throw new Error("No file provided");
+
+    const finalFileName = `${randomUUID()}-${sanitizeFileName(
+      file.originalname || file.name || "file"
+    )}`;
+
+    const key = `driver-documents/${user || "anonymous"}/${finalFileName}`;
+    const buffer = file.buffer || file;
+    if (!Buffer.isBuffer(buffer)) {
+      throw new Error("Arquivo de upload sem conteúdo em memória");
+    }
+
+    const bucket = getStorageBucket();
+    const target = bucket.file(key);
+    const discard = () => target.delete({ ignoreNotFound: true });
+    try {
+      await target.save(buffer, {
+        resumable: false,
+        metadata: {
+          contentType: file.mimetype || "application/octet-stream",
+        },
+      });
+      return { fileUrl: await buildStorageFileUrl(bucket.name, key), discard };
+    } catch (error) {
+      await discard().catch(() => undefined);
+      throw error;
+    }
   }
 
   static async upsertDriverDocumentWithFile(data: {

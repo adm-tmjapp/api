@@ -13,6 +13,7 @@ import { driverRealtimeController } from "../controllers/driverRealtimeControlle
 import { driverRideHistoryController } from "../controllers/driverRideHistoryController";
 import { driverRideSupportController } from "../controllers/driverRideSupportController";
 import { driverWalletController } from "../controllers/driverWalletController";
+import { resubmitDriverDocument, DriverDocumentResubmissionError } from "../services/driverDocumentResubmissionService";
 import { driverProfileController } from "../controllers/driverProfileController";
 import { driverVehicleProfileController } from "../controllers/driverVehicleProfileController";
 import { driverLocationController } from "../controllers/driverLocationController";
@@ -105,6 +106,23 @@ router.post(
 router.get(
   "/profile/documents",
   asyncHandler(driverProfileController.getDocuments),
+);
+
+router.post(
+  "/profile/documents/resubmission",
+  authMiddleware("driver"),
+  upload.single("file"),
+  asyncHandler(async (req, res) => {
+    try {
+      await resubmitDriverDocument(req.user?.id, req.body?.documentId, req.body?.item, req.file);
+      return res.status(200).json({ success: true });
+    } catch (error) {
+      if (error instanceof DriverDocumentResubmissionError) {
+        return res.status(error.status).json({ success: false, message: error.message });
+      }
+      return res.status(500).json({ success: false, message: "Falha ao reenviar o documento." });
+    }
+  }),
 );
 
 router.get(
