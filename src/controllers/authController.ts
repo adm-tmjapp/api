@@ -1,5 +1,13 @@
 import { Request, Response } from "express";
 import AuthService from "../services/authService";
+import {
+  createLoginGuard,
+  loginOrigin,
+  LoginThrottledError,
+  normalizeLogin,
+} from "../middlewares/loginGuard";
+
+const loginGuard = createLoginGuard();
 
 class AuthController {
   // 🧾 REGISTER
@@ -60,35 +68,55 @@ class AuthController {
    *         description: Autenticado com token
    *       '401':
    *         description: Credenciais inválidas
+   *       '429':
+   *         description: Muitas tentativas de acesso; prazo no cabeçalho Retry-After
    */
   // 🔐 LOGIN
   async login(req: Request, res: Response) {
+    const credentials = normalizeLogin(req.body || {});
+    if (!credentials) {
+      return res.status(400).json({
+        success: false,
+        message: "Informe email ou phone e password",
+      });
+    }
+
+    let reservation: ReturnType<typeof loginGuard.start> | undefined;
+    let success = false;
     try {
-      const { identifier, email, phone, password } = req.body;
-
-      if (!password || (!identifier && !email && !phone)) {
-        return res.status(400).json({
-          success: false,
-          message: "Informe email ou phone e password",
-        });
-      }
-
+      const origin = loginOrigin(
+        req.socket.remoteAddress,
+        req.get("x-forwarded-for"),
+        process.env.TMJ_LOGIN_TRUSTED_PROXY_IPS,
+        Boolean(process.env.K_SERVICE) || process.env.TMJ_LOGIN_BEHIND_PROXY === "true",
+      );
+      const attempt = loginGuard.start(credentials.identifier, origin);
+      reservation = attempt;
       const result = await AuthService.login({
-        identifier,
-        email,
-        phone,
-        password,
+        ...credentials,
+        checkAccount: attempt.checkAccount,
       });
 
+      success = true;
       return res.status(200).json({
         success: true,
         ...result,
       });
-    } catch (error: any) {
+    } catch (error: unknown) {
+      if (error instanceof LoginThrottledError) {
+        return res.setHeader("Retry-After", String(error.retryAfter)).status(429).json({
+          success: false,
+          message: error.message,
+        });
+      }
       return res.status(401).json({
         success: false,
-        message: error.message || "Credenciais inválidas",
+        message: error instanceof Error && error.message === "Usuário bloqueado"
+          ? error.message
+          : "Credenciais inválidas",
       });
+    } finally {
+      reservation?.finish(success);
     }
   }
 

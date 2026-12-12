@@ -1,4 +1,5 @@
 import bcrypt from "bcryptjs";
+import { randomBytes } from "node:crypto";
 import jwt from "jsonwebtoken";
 import User, { IUser } from "../models/User";
 import { EmailService } from "./emailService";
@@ -7,6 +8,8 @@ import { generateVerificationCode } from "../utils/generateCode";
 import { OnboardingService } from "./onboardingService";
 import { passengerAppService } from "../v2/services/passengerAppService";
 import AdminAuditLog from "../models/AdminAuditLog";
+
+const dummyPasswordHash = bcrypt.hashSync(randomBytes(32).toString("hex"), 10);
 
 export class AuthService {
   private static readonly emailVerificationCodeTtlMs = 15 * 60 * 1000;
@@ -154,42 +157,27 @@ export class AuthService {
   }
 
   static async login(input: {
-    identifier?: string;
-    email?: string;
-    phone?: string;
+    identifier: string;
     password: string;
+    checkAccount: (accountId: string) => void;
   }) {
-    const rawIdentifier = input.identifier || input.email || input.phone;
-    const identifier = rawIdentifier?.toString().trim();
-
-    if (!identifier || !input.password) {
-      throw new Error("Credenciais inválidas");
-    }
-
-    const normalizedIdentifier = identifier.includes("@")
-      ? identifier.toLowerCase()
-      : identifier;
-
     const user = await User.findOne({
-      $or: [{ email: normalizedIdentifier }, { phone: normalizedIdentifier }],
+      $or: [{ email: input.identifier }, { phone: input.identifier }],
     });
 
-    if (!user) {
+    if (user) input.checkAccount(String(user._id));
+
+    // Missing users take the same password verification path as other failed logins.
+    const passwordMatch = await bcrypt.compare(input.password, user?.password ?? dummyPasswordHash);
+    if (!user || !passwordMatch) {
       throw new Error("Credenciais inválidas");
     }
-
     if (user.authStatus === "BLOCKED") {
       throw new Error("Usuário bloqueado");
     }
 
-    const passwordMatch = await bcrypt.compare(input.password, user.password);
-    if (!passwordMatch) {
-      throw new Error("Credenciais inválidas");
-    }
-
     const token = this.generateToken(user);
     const authPayload = await this.buildAuthResponse(user);
-
     return {
       token,
       ...authPayload,

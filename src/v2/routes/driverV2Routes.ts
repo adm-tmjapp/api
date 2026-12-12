@@ -18,6 +18,7 @@ import { driverVehicleProfileController } from "../controllers/driverVehicleProf
 import { driverLocationController } from "../controllers/driverLocationController";
 import { driverDeviceTokenController } from "../controllers/driverDeviceTokenController";
 import { createRideChatController } from "../controllers/rideChatController";
+import { listDriverDocumentDecisions } from "../services/driverDocumentDecisionService";
 
 const router = Router();
 const upload = multer({
@@ -40,6 +41,12 @@ router.put(
 // The Drive API is available to both driver accounts and admin test accounts.
 // Individual handlers still resolve the authenticated user's own resources.
 router.use(authMiddleware(["driver", "admin"]));
+
+router.get("/notifications/document-decisions", asyncHandler(async (req, res) => {
+  if (!req.user?.id) return res.status(401).json({ success: false, message: "Sessão inválida." });
+  const decisions = await listDriverDocumentDecisions(req.user.id);
+  return res.json({ success: true, data: decisions });
+}));
 
 const driverChatController = createRideChatController("driver");
 

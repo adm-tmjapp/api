@@ -1,5 +1,6 @@
 import admin from "../../config/firebase";
 import { driverDeviceTokenService } from "./driverDeviceTokenService";
+import { documentDecision } from "./driverDocumentDecisionService";
 
 type PushCandidate = {
   driverUserId: string;
@@ -13,17 +14,10 @@ export const driverPushService = {
       documentId: string;
       documentType: string;
       status: "APPROVED" | "REJECTED";
-      reason?: string | null;
+      reviewedAt: Date;
     },
   ) {
-    const title =
-      payload.status === "APPROVED"
-        ? "Documento aprovado"
-        : "Documento rejeitado";
-    const body =
-      payload.status === "APPROVED"
-        ? `Seu documento ${payload.documentType} foi aprovado.`
-        : `Seu documento ${payload.documentType} foi rejeitado.${payload.reason ? ` Motivo: ${payload.reason}` : ""}`;
+    const { id, reviewedAt, title, body } = documentDecision(payload);
     await Promise.all(
       candidates.map(async (candidate) => {
         try {
@@ -35,7 +29,8 @@ export const driverPushService = {
               documentId: payload.documentId,
               documentType: payload.documentType,
               status: payload.status,
-              reason: payload.reason || "",
+              id,
+              reviewedAt,
             },
             android: {
               priority: "high",

@@ -3,6 +3,7 @@ import Driver from "../../models/Driver";
 import Ride from "../../models/Ride";
 import User from "../../models/User";
 import { OnboardingService } from "../../services/onboardingService";
+import { getAssignedVehicle } from "./assignedVehicle";
 
 type DriverAvailability = "ONLINE" | "OFFLINE";
 
@@ -151,9 +152,23 @@ function toPendingRideItem(ride: any, passengerUser?: any) {
   };
 }
 
-function toCurrentRide(ride: any) {
+async function toCurrentRide(ride: any) {
   if (!ride) return null;
   const baseRide = toPendingRideItem(ride);
+  // O cadastro v2 cria a corrida apenas com o ID do passageiro. A lista
+  // pendente já busca a foto na conta; faça o mesmo na corrida atribuída,
+  // sem preencher outros dados nem ampliar o escopo da consulta de corridas.
+  const ownerId = String(ride.passengerId || "").trim();
+  const riderId = String(ride.rider?.id || "").trim();
+  const passengerId = ownerId || riderId;
+  if (!baseRide.passenger.profilePhotoUrl &&
+      (!ownerId || !riderId || ownerId === riderId) &&
+      mongoose.Types.ObjectId.isValid(passengerId)) {
+    const user = await User.findOne({ _id: passengerId, role: "passenger" })
+      .select("profilePhoto")
+      .lean();
+    baseRide.passenger.profilePhotoUrl = user?.profilePhoto?.trim() || null;
+  }
   return {
     ...baseRide,
     status: mapRideStatusToExternal(ride.status),
@@ -331,7 +346,7 @@ export const driverDashboardService = {
     const ride = await findCurrentRide(driverUserId);
     return {
       success: true,
-      ride: toCurrentRide(ride),
+      ride: await toCurrentRide(ride),
     };
   },
 
@@ -412,7 +427,7 @@ export const driverDashboardService = {
         progressPercent,
       },
       pendingRides: pending.items,
-      currentRide: toCurrentRide(currentRide),
+      currentRide: await toCurrentRide(currentRide),
     };
   },
 
@@ -496,9 +511,10 @@ export const driverDashboardService = {
       throw new ServiceError(404, "RIDE_NOT_FOUND", "Corrida não encontrada.");
     }
 
-    const driverUser = await User.findById(driverUserId)
-      .select("name phone profilePhoto")
-      .lean();
+    const [driverUser, assignedVehicle] = await Promise.all([
+      User.findById(driverUserId).select("name phone profilePhoto").lean(),
+      getAssignedVehicle(driverUserId, driver?.vehicle?.plate),
+    ]);
 
     const acceptedAt = new Date();
     const acceptedRide = await Ride.findOneAndUpdate(
@@ -515,6 +531,7 @@ export const driverDashboardService = {
         $set: {
           status: "accepted",
           acceptedAt,
+          assignedVehicle,
           "driver.id": driverUserId,
           "driver.name": (driverUser as any)?.name || undefined,
           "driver.phone_number": (driverUser as any)?.phone || undefined,

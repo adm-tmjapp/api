@@ -141,6 +141,7 @@ function buildRideDetailPayload(ride: any) {
     verification_code: ride.verificationCode || null,
     driver: ride.driver || null,
     vehicle: ride.vehicle || null,
+    assigned_vehicle: ride.assignedVehicle || null,
     pickup_location: ride.pickup_location || null,
     destination_location: ride.destination_location || null,
     product: ride.product || null,

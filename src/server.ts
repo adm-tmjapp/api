@@ -26,7 +26,7 @@ const app = express();
 const PORT = Number(process.env.PORT) || 8080;
 
 // Middlewares
-app.use(cors());
+app.use(cors({ exposedHeaders: ["Retry-After"] }));
 app.use(express.json());
 app.use((req, res, next) => {
   const requestId = req.header("x-request-id") || randomUUID();

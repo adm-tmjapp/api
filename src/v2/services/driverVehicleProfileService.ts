@@ -180,7 +180,7 @@ function getPhotoUrl(vehicle: any, photos: any[]) {
   );
 }
 
-function deriveDocumentationStatus(
+export function deriveDocumentationStatus(
   vehicle: any,
   photos: any[],
 ): DocumentationStatus {
@@ -191,11 +191,12 @@ function deriveDocumentationStatus(
     vehicle?.documentationStatus || "",
   ).toUpperCase();
   const vehicleStatus = String(vehicle?.status || "").toUpperCase();
-  if (explicitStatus === "APPROVED" || vehicleStatus === "APPROVED") {
-    return "APPROVED";
-  }
+  // An explicit rejection must not be overridden by a stale approval.
   if (explicitStatus === "REJECTED" || vehicleStatus === "REJECTED") {
     return "REJECTED";
+  }
+  if (explicitStatus === "APPROVED" || vehicleStatus === "APPROVED") {
+    return "APPROVED";
   }
 
   const docs = Array.isArray(vehicle?.documents) ? vehicle.documents : [];
@@ -242,8 +243,7 @@ function deriveActivationStatus(vehicle: any, driver: any): ActivationStatus {
 }
 
 function toVehicleListItem(vehicle: any, driver: any, photos: any[]) {
-  const documentationStatus =
-    vehicle.documentationStatus || deriveDocumentationStatus(vehicle, photos);
+  const documentationStatus = deriveDocumentationStatus(vehicle, photos);
   const activationStatus = deriveActivationStatus(vehicle, driver);
 
   return {
@@ -324,7 +324,10 @@ export const driverVehicleProfileService = {
       throw new DriverVehicleProfileServiceError(
         422,
         "DOCUMENTATION_PENDING",
-        "Documentação pendente para ativação.",
+        documentationStatus === "REJECTED"
+          ? "Documentação deste veículo rejeitada. Confira os documentos do veículo."
+          : "A documentação deste veículo ainda não foi aprovada.",
+        { documentationStatus },
       );
     }
 

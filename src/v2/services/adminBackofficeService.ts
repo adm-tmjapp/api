@@ -1351,6 +1351,7 @@ export const adminBackofficeService = {
         documentId,
         documentType: updated.type,
         status: "APPROVED",
+        reviewedAt: updated.reviewedAt ?? new Date(),
       },
     );
 
@@ -1395,7 +1396,7 @@ export const adminBackofficeService = {
         documentId,
         documentType: updated.type,
         status: "REJECTED",
-        reason,
+        reviewedAt: updated.reviewedAt ?? new Date(),
       },
     );
 

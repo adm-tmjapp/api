@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document } from "mongoose";
+import type { AssignedVehicle } from "../v2/services/assignedVehicle";
 
 export interface IRide extends Document {
   passengerId?: string;
@@ -68,6 +69,7 @@ export interface IRide extends Document {
   };
   payment_method?: string;
   notes?: string;
+  assignedVehicle?: AssignedVehicle | null;
   product?: {
     id: string;
     name: string;
@@ -143,6 +145,17 @@ const RideSchema = new Schema<IRide>({
     model: { type: String, required: false },
     color: { type: String, required: false },
     type: { type: String, required: false },
+  },
+  assignedVehicle: {
+    type: new Schema<AssignedVehicle>({
+      manufacturer: String,
+      model: { type: String, required: true },
+      year: String,
+      plate: { type: String, required: true },
+      color: String,
+      type: String,
+    }, { _id: false }),
+    default: null,
   },
   fare: {
     currency: { type: String, required: false },

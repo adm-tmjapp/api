@@ -86,6 +86,8 @@ const DriverDocumentSchema = new Schema<IDriverDocument>(
   { timestamps: true }
 );
 
+DriverDocumentSchema.index({ user: 1, reviewedAt: -1, _id: -1 });
+
 export default mongoose.model<IDriverDocument>(
   "DriverDocument",
   DriverDocumentSchema
