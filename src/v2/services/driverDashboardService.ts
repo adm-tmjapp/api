@@ -152,9 +152,23 @@ function toPendingRideItem(ride: any, passengerUser?: any) {
   };
 }
 
-function toCurrentRide(ride: any) {
+async function toCurrentRide(ride: any) {
   if (!ride) return null;
   const baseRide = toPendingRideItem(ride);
+  // O cadastro v2 cria a corrida apenas com o ID do passageiro. A lista
+  // pendente já busca a foto na conta; faça o mesmo na corrida atribuída,
+  // sem preencher outros dados nem ampliar o escopo da consulta de corridas.
+  const ownerId = String(ride.passengerId || "").trim();
+  const riderId = String(ride.rider?.id || "").trim();
+  const passengerId = ownerId || riderId;
+  if (!baseRide.passenger.profilePhotoUrl &&
+      (!ownerId || !riderId || ownerId === riderId) &&
+      mongoose.Types.ObjectId.isValid(passengerId)) {
+    const user = await User.findOne({ _id: passengerId, role: "passenger" })
+      .select("profilePhoto")
+      .lean();
+    baseRide.passenger.profilePhotoUrl = user?.profilePhoto?.trim() || null;
+  }
   return {
     ...baseRide,
     status: mapRideStatusToExternal(ride.status),
@@ -332,7 +346,7 @@ export const driverDashboardService = {
     const ride = await findCurrentRide(driverUserId);
     return {
       success: true,
-      ride: toCurrentRide(ride),
+      ride: await toCurrentRide(ride),
     };
   },
 
@@ -413,7 +427,7 @@ export const driverDashboardService = {
         progressPercent,
       },
       pendingRides: pending.items,
-      currentRide: toCurrentRide(currentRide),
+      currentRide: await toCurrentRide(currentRide),
     };
   },
 
