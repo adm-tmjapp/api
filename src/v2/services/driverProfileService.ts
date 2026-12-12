@@ -390,6 +390,11 @@ export const driverProfileService = {
       );
     }
 
+    // Consent given for the old number must not carry over to a different number.
+    if (phoneChanged) {
+      await Driver.updateOne({ userId: user._id }, { $set: { acceptsFriendRides: false } });
+    }
+
     user.name = name;
     user.email = email;
     user.phone = phone;

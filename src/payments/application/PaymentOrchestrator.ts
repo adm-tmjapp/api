@@ -365,6 +365,12 @@ export const paymentOrchestrator = {
       throw error;
     }
 
+    if (ride.friendDriverUserId) {
+      throw Object.assign(new Error("Na Corrida Amigo, selecione dinheiro."), {
+        statusCode: 422, code: "FRIEND_PAYMENT_UNAVAILABLE",
+      });
+    }
+
     const existingPixPayment = await RidePayment.findOne({
       rideId: new mongoose.Types.ObjectId(input.rideId),
       passengerId: new mongoose.Types.ObjectId(input.passengerId),
@@ -589,6 +595,12 @@ export const paymentOrchestrator = {
       error.statusCode = 403;
       error.code = "RIDE_NOT_OWNED";
       throw error;
+    }
+
+    if (ride.friendDriverUserId) {
+      throw Object.assign(new Error("Na Corrida Amigo, selecione dinheiro."), {
+        statusCode: 422, code: "FRIEND_PAYMENT_UNAVAILABLE",
+      });
     }
 
     const policy = await paymentPolicyEngine.resolve({

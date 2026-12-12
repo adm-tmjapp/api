@@ -69,6 +69,8 @@ export interface IRide extends Document {
   };
   payment_method?: string;
   notes?: string;
+  friendDriverUserId?: mongoose.Types.ObjectId | null;
+  friendOfferUntil?: Date | null;
   assignedVehicle?: AssignedVehicle | null;
   product?: {
     id: string;
@@ -146,6 +148,8 @@ const RideSchema = new Schema<IRide>({
     color: { type: String, required: false },
     type: { type: String, required: false },
   },
+  friendDriverUserId: { type: Schema.Types.ObjectId, ref: "User", default: null },
+  friendOfferUntil: { type: Date, default: null },
   assignedVehicle: {
     type: new Schema<AssignedVehicle>({
       manufacturer: String,

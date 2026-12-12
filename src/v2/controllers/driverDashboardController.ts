@@ -97,6 +97,7 @@ export const driverDashboardController = {
     try {
       const payload = await driverDashboardService.getPendingRides(
         parsePendingFilters(req),
+        req.user?.id,
       );
       res.status(200).json(payload);
     } catch (error) {
