@@ -1,6 +1,7 @@
 import { createHmac } from "node:crypto";
 import jwt from "jsonwebtoken";
 import Driver from "../../models/Driver";
+import Ride from "../../models/Ride";
 import User from "../../models/User";
 
 export function normalizeFriendPhone(value: unknown): string | null {
@@ -77,4 +78,25 @@ export function friendRideRequestMode(body: Record<string, unknown> | null | und
   const legacyFriend = body?.ride_mode === "friend" ||
     body?.preferred_driver_id != null || body?.preferred_driver_phone != null;
   return legacyFriend && process.env.FRIEND_RIDE_ENABLED === "true" ? "unavailable" : "standard";
+}
+
+export async function friendCashPaymentOptions(passengerId?: string, rideId?: string) {
+  if (process.env.FRIEND_RIDE_ENABLED !== "true" || !passengerId ||
+      !rideId || !/^[a-f0-9]{24}$/i.test(rideId)) return null;
+
+  const ride = await Ride.exists({
+    _id: rideId,
+    passengerId,
+    status: "pending",
+    friendDriverUserId: { $ne: null },
+    quoteExpiresAt: { $gt: new Date() },
+  });
+  if (!ride) return null;
+  return {
+    rideId,
+    enabledMethods: [{ type: "CASH", enabled: true, label: "Dinheiro", reason: null }],
+    defaultMethod: "CASH",
+    allowSavedCard: false,
+    provider: null,
+  };
 }

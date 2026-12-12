@@ -2,6 +2,7 @@ import { Request, Response } from "express";
 import { paymentOrchestrator } from "../../payments/application/PaymentOrchestrator";
 import { paymentWebhookProcessor } from "../../payments/application/PaymentWebhookProcessor";
 import Ride from "../../models/Ride";
+import { friendCashPaymentOptions } from "../services/friendRide";
 import { driverWalletService } from "../services/driverWalletService";
 
 function handleError(res: Response, error: unknown, fallbackMessage: string) {
@@ -34,6 +35,12 @@ export const paymentV2Controller = {
         typeof req.query.productId === "string" ? req.query.productId : undefined;
       const operationId =
         typeof req.query.operationId === "string" ? req.query.operationId : undefined;
+
+      const privateOptions = await friendCashPaymentOptions(req.user?.id, rideId);
+      if (privateOptions) {
+        res.status(200).json(privateOptions);
+        return;
+      }
 
       const payload = await paymentOrchestrator.getPaymentOptions({
         rideId,

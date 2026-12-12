@@ -105,3 +105,22 @@ test("rollout disabled keeps published clients compatible and never broadens a s
   assert.equal(friend.friendRideRequestMode(signed), "unavailable");
   assert.equal(friend.friendRideRequestMode({}), "standard");
 });
+
+test("offers cash only for an owned, unexpired friend quote", async (t) => {
+  let found = true;
+  t.mock.method(Ride, "exists", async (query) => {
+    assert.equal(query._id, rideId);
+    assert.equal(query.passengerId, passenger);
+    assert.equal(query.status, "pending");
+    assert.deepEqual(query.friendDriverUserId, { $ne: null });
+    assert.ok(query.quoteExpiresAt.$gt instanceof Date);
+    return found ? { _id: rideId } : null;
+  });
+  const options = await friend.friendCashPaymentOptions(passenger, rideId);
+  assert.deepEqual(options.enabledMethods.map(m => m.type), ["CASH"]);
+  assert.equal(options.defaultMethod, "CASH");
+  assert.equal(options.allowSavedCard, false);
+  found = false;
+  assert.equal(await friend.friendCashPaymentOptions(passenger, rideId), null);
+  assert.equal(await friend.friendCashPaymentOptions(undefined, rideId), null);
+});
