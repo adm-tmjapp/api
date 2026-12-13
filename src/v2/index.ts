@@ -8,9 +8,11 @@ import uploadV2Routes from "./routes/uploadV2Routes";
 import locationV2Routes from "./routes/locationV2Routes";
 import webhooksV2Routes from "./routes/webhooksV2Routes";
 import internalV2Routes from "./routes/internalV2Routes";
+import { publicLegalDocumentRoutes } from "./routes/legalDocumentRoutes";
 
 const router = Router();
 
+router.use("/legal-documents", publicLegalDocumentRoutes);
 router.use("/auth", authV2Routes);
 router.use("/admin", adminV2Routes);
 router.use("/passenger", passengerV2Routes);

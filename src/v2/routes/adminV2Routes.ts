@@ -11,10 +11,12 @@ import { SmsService } from "../../services/smsService";
 import { adminBackofficeController } from "../controllers/adminBackofficeController";
 import { adminBackofficeService } from "../services/adminBackofficeService";
 import { adminPaymentSettingsController } from "../controllers/adminPaymentSettingsController";
+import { adminLegalDocumentRoutes } from "./legalDocumentRoutes";
 
 const router = Router();
 
 router.use(authMiddleware("admin"));
+router.use("/legal-documents", adminLegalDocumentRoutes);
 
 router.get("/users/:id", asyncHandler(UserController.getUserById));
 router.put("/users/:id", asyncHandler(UserController.updateUser));
