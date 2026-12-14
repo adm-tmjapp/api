@@ -40,3 +40,5 @@ publicado. Nenhuma versão publicada é alterada ou excluída.
 
 Teste local sem banco ou dados reais:
 `npm run build && node --test test/legalDocuments.test.cjs`.
+
+A Política de Privacidade geral usa a combinação única `all/privacy-policy`, com o mesmo fluxo de rascunho, publicação e histórico dos termos. As rotas legadas de Política de Uso são mantidas por compatibilidade; nenhuma é renomeada ou migrada.

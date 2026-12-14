@@ -152,6 +152,25 @@ test("Legal document routes preserve published versions, audience boundaries, an
   assert.equal((await publish(third.body.draft.revision)).status, 503);
   assert.equal((await request(publicPath)).body.document.version, 3);
   assert.equal((await publish(third.body.draft.revision)).status, 409);
+  const shared = "/legal-documents/all/privacy-policy";
+  const sharedAdmin = "/admin" + shared;
+  assert.equal((await request("/legal-documents/driver/privacy-policy")).status, 404);
+  assert.equal((await request("/legal-documents/passenger/privacy-policy")).status, 404);
+  assert.equal((await request("/legal-documents/all/terms")).status, 404);
+  assert.equal((await request(sharedAdmin, { token: driverToken })).status, 403);
+  const privacyBlocks = [{ kind: "h1", runs: [{ text: "Política fictícia dos apps" }] }];
+  const globalDraft = await request(sharedAdmin + "/draft", {
+    method: "PUT", token: adminToken, body: { blocks: privacyBlocks, expectedRevision: 0 },
+  });
+  assert.equal(globalDraft.status, 200);
+  assert.deepEqual((await request(sharedAdmin, { token: adminToken })).body.draft.blocks, privacyBlocks);
+  assert.deepEqual(await request(shared), { status: 200, body: { document: null } });
+  assert.equal((await request(publicPath)).body.document.version, 3);
+  assert.equal((await request(sharedAdmin + "/publish", {
+    method: "POST", token: adminToken, body: { expectedRevision: globalDraft.body.draft.revision },
+  })).status, 200);
+  assert.deepEqual((await request(shared)).body.document.blocks, privacyBlocks);
+
 });
 
 

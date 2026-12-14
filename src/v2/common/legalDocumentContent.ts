@@ -64,6 +64,8 @@ function safeHref(value: unknown): string {
 }
 
 export function parseLegalDocumentPath(audience: unknown, kind: unknown) {
+  // The shared privacy policy has exactly one identity for all applications.
+  if (audience === "all" && kind === "privacy-policy") return "all:privacy-policy";
   if (!isOneOf(audience, legalDocumentAudiences) || !isOneOf(kind, legalDocumentKinds)) {
     throw new LegalDocumentError(404, "Documento não encontrado.");
   }
