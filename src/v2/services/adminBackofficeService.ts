@@ -1479,6 +1479,7 @@ export const adminBackofficeService = {
       data: {
         vehicles: vehicles.map((vehicle: any) => ({
           ...vehicle,
+          id: String(vehicle._id),
           owner: ownerMap.has(String(vehicle.userId))
             ? {
                 id: String(vehicle.userId),
