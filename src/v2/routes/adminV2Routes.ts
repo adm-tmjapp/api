@@ -16,10 +16,13 @@ import { adminBackofficeService } from "../services/adminBackofficeService";
 import { adminPaymentSettingsController } from "../controllers/adminPaymentSettingsController";
 import { adminLegalDocumentRoutes } from "./legalDocumentRoutes";
 
+import { adminRegistrationRoutes } from "./registrationRoutes";
+
 const router = Router();
 
 router.use(authMiddleware("admin"));
 router.use("/legal-documents", adminLegalDocumentRoutes);
+router.use("/registration", adminRegistrationRoutes);
 
 router.get("/users/:id", asyncHandler(UserController.getUserById));
 router.put("/users/:id", asyncHandler(UserController.updateUser));

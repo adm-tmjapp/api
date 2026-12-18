@@ -3,7 +3,10 @@ import AuthController from "../../controllers/authController";
 import authMiddleware from "../../middlewares/authMiddleware";
 import { asyncHandler } from "../common/asyncHandler";
 
+import { publicRegistrationRoutes } from "./registrationRoutes";
+
 const router = Router();
+router.use("/registration", publicRegistrationRoutes);
 
 router.post("/register", asyncHandler(AuthController.register.bind(AuthController)));
 router.post("/login", asyncHandler(AuthController.login.bind(AuthController)));

@@ -7,11 +7,43 @@ import {
   normalizeLogin,
 } from "../middlewares/loginGuard";
 
+import { isRegistrationEnabled, RegistrationError } from "../services/registrationService";
+
 const loginGuard = createLoginGuard();
+
+async function registerWithInvite(req: Request, res: Response) {
+  try {
+    const { name, email, phone, password, role, inviteCode } = req.body ?? {};
+
+    const result = await AuthService.registerWithInvite({
+      name,
+      email,
+      phone,
+      password,
+      role,
+      inviteCode,
+    });
+
+    return res.status(201).json({
+      success: true,
+      ...result,
+    });
+  } catch (error: any) {
+    if (error instanceof RegistrationError) {
+      return res.status(error.status).json({ success: false, code: error.code, message: error.message });
+    }
+    if (error?.code === 11000) {
+      return res.status(409).json({ success: false, message: "E-mail já cadastrado" });
+    }
+    console.error("[registration] account creation failed", { errorType: error?.name });
+    return res.status(503).json({ success: false, message: "Cadastro temporariamente indisponível." });
+  }
+}
 
 class AuthController {
   // 🧾 REGISTER
   async register(req: Request, res: Response) {
+    if (isRegistrationEnabled(req.body?.role)) return registerWithInvite(req, res);
     try {
       const { name, email, phone, password, role } = req.body;
 
