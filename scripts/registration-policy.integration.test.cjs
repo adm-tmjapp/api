@@ -91,7 +91,14 @@ test("only currently active admins can change mode; opening one profile does not
   assert.equal(passenger.status, 201, JSON.stringify(passenger));
   assert.equal(passenger.body.user.role, "passenger");
   assert.equal((await register("driver")).body.code, "REGISTRATION_PAUSED");
-  assert.ok(await Audit.exists({ action: "registration.mode.changed", adminUserId: admin._id, targetId: "passenger", "details.mode": "open" }));
+  assert.ok(await Audit.exists({
+    action: "registration.mode.changed",
+    adminUserId: admin._id,
+    targetId: "passenger",
+    "details.previousMode": "paused",
+    "details.nextMode": "open",
+    "details.revision": 1,
+  }));
   assert.ok(await User.exists({ _id: passenger.body.user.id }));
 });
 
