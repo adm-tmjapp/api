@@ -185,3 +185,44 @@ test("UPD-404 simulated mail requires enabled, both profile links and review; ac
   assert.match(messages[0].text, new RegExp(code));
   assert.doesNotMatch(JSON.stringify(audits[0]), /example\.invalid/);
 });
+
+test("UPD-565 production release remains OFF despite stale profile and email flags", async t => {
+  const keys = ["NODE_ENV", "TMJ_REGISTRATION_INVITE_PROFILES", "TMJ_INVITE_EMAIL_ENABLED"];
+  const before = Object.fromEntries(keys.map(key => [key, process.env[key]]));
+  t.after(() => {
+    for (const key of keys) {
+      if (before[key] === undefined) delete process.env[key];
+      else process.env[key] = before[key];
+    }
+  });
+  Object.assign(process.env, {
+    NODE_ENV: "production",
+    TMJ_REGISTRATION_INVITE_PROFILES: "driver,passenger",
+    TMJ_INVITE_EMAIL_ENABLED: "true",
+  });
+  const initial = { invites: invites.length, messages: messages.length, audits: audits.length };
+  for (const role of ["driver", "passenger"]) {
+    const publicMode = await http("GET", "/api/v2/auth/registration/" + role);
+    assert.equal(publicMode[0], 404);
+    assert.equal(publicMode[1].code, "REGISTRATION_FEATURE_OFF");
+    const admin = "/api/v2/admin/registration/" + role;
+    for (const [method, suffix, body] of [
+      ["GET", "", undefined], ["PUT", "", { mode: "invite_only", revision: 1 }],
+      ["POST", "/invites", { quantity: 1 }],
+      ["POST", "/invite-email/preview", {}], ["POST", "/invite-email/send", {}],
+    ]) {
+      const [status, result] = await http(method, admin + suffix, body);
+      assert.equal(status, 404);
+      assert.equal(result.code, "REGISTRATION_FEATURE_OFF");
+    }
+    for (const path of ["/api/auth/register", "/api/v2/auth/register"]) {
+      const [status, result] = await http("POST", path, { role });
+      assert.equal(status, 201);
+      assert.equal(result.lane, "legacy-auth");
+    }
+    const [status, result] = await http("POST", "/api/users/users", { role });
+    assert.equal(status, 201);
+    assert.equal(result.lane, "legacy-users");
+  }
+  assert.deepEqual({ invites: invites.length, messages: messages.length, audits: audits.length }, initial);
+});

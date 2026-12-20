@@ -20,8 +20,11 @@ export function isRegistrationRole(value: unknown): value is RegistrationRole {
   return registrationRoles.some(role => role === value);
 }
 
-// Unset/empty keeps both public registration paths exactly as before this feature.
+// This release exposes the routes but only QA may exercise the new registration flow.
 export function isRegistrationEnabled(role: unknown): role is RegistrationRole {
+  // The production image and official deploy both set NODE_ENV=production.
+  // A later, explicitly approved code change must open this gate before flags can activate anything.
+  if (process.env.NODE_ENV === "production") return false;
   return isRegistrationRole(role) &&
     (process.env.TMJ_REGISTRATION_INVITE_PROFILES ?? "").split(",")
       .some(profile => profile.trim() === role);

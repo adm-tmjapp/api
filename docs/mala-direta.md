@@ -1,6 +1,6 @@
 # Mala Direta (UPD-404)
 
-A capacidade nasce desligada: sem `TMJ_REGISTRATION_INVITE_PROFILES`, os cadastros existentes e legados continuam com as mesmas regras anteriores. Um perfil só usa a política abaixo quando explicitamente listado (`driver` ou `passenger`), e os endpoints de configuração/emissão/envio de um perfil fora da lista ficam indisponíveis. Não habilitar perfil sem versão de app que já aceita o código; a inclusão na lista deve ser uma decisão separada da publicação. SMTP continua em flag independente.
+**Nesta revisão, produção é sempre OFF.** A imagem e o workflow oficiais usam `NODE_ENV=production`; nessa condição, nem uma lista de perfis nem a flag de e-mail herdadas ativam modos, geram ou enviam convites. As rotas continuam registradas e respondem indisponível; cadastro e login continuam como antes. Para ativar produção é necessária outra mudança de código aprovada, além das flags. Os ambientes de QA isolados podem exercitar o fluxo abaixo com `NODE_ENV=test`, dados fictícios e captura de e-mail. A lista vazia mantém o fluxo legado também em QA, e SMTP continua com flag independente.
 
 A API é a fonte de verdade para os perfis passageiro e motorista: convidado (`invite_only`), aberto (`open`) ou pausado (`paused`). Sem configuração o perfil fica pausado. Contas existentes e aprovação do motorista seguem as regras anteriores.
 
