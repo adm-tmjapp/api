@@ -1,5 +1,7 @@
 import { NextFunction, Router, Request, Response } from "express";
 import { UserController } from "../controllers/userController";
+import AuthController from "../controllers/authController";
+import { isRegistrationEnabled } from "../services/registrationService";
 
 const router = Router();
 
@@ -19,7 +21,9 @@ const asyncHandler = (
   };
 };
 
-router.post("/users", asyncHandler(UserController.createUser));
+router.post("/users", asyncHandler((req, res) => isRegistrationEnabled(req.body?.role)
+  ? AuthController.register(req, res)
+  : UserController.createUser(req, res)));
 router.get("/users/:id", asyncHandler(UserController.getUserById));
 router.put("/users/:id", asyncHandler(UserController.updateUser));
 router.put("/users/:id/photo", asyncHandler(UserController.updateProfilePhoto));

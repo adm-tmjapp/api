@@ -8,6 +8,8 @@ import { generateVerificationCode } from "../utils/generateCode";
 import { OnboardingService } from "./onboardingService";
 import { passengerAppService } from "../v2/services/passengerAppService";
 import AdminAuditLog from "../models/AdminAuditLog";
+import mongoose from "mongoose";
+import { isRegistrationRole, registerWithPolicy, RegistrationError } from "./registrationService";
 
 const dummyPasswordHash = bcrypt.hashSync(randomBytes(32).toString("hex"), 10);
 
@@ -145,6 +147,54 @@ export class AuthService {
       role,
       phoneVerified: true,
       authStatus: role === "driver" ? "PENDING_EMAIL" : "ACTIVE",
+    });
+
+    const token = this.generateToken(user);
+    const authPayload = await this.buildAuthResponse(user);
+
+    return {
+      token,
+      ...authPayload,
+    };
+  }
+
+  static async registerWithInvite(input: {
+    name: string;
+    email: string;
+    phone: string;
+    password: string;
+    role: unknown;
+    inviteCode?: unknown;
+  }) {
+    if (!isRegistrationRole(input.role)) {
+      throw new RegistrationError(400, "INVALID_ROLE", "Perfil de cadastro inválido.");
+    }
+    if ([input.name, input.email, input.phone, input.password].some(value => typeof value !== "string")) {
+      throw new RegistrationError(400, "INVALID_FIELDS", "Preencha os campos do cadastro.");
+    }
+    const name = input.name.trim();
+    const email = input.email?.trim().toLowerCase();
+    const phone = input.phone?.trim();
+    const password = input.password;
+    const role = input.role;
+
+    if (!name || !email || !phone || !password || !role) {
+      throw new RegistrationError(400, "INVALID_FIELDS", "Todos os campos são obrigatórios");
+    }
+
+    const userId = new mongoose.Types.ObjectId();
+    const user = await registerWithPolicy(role, input.inviteCode, userId, async session => {
+      const existingEmail = await User.findOne({ email }).session(session ?? null);
+      if (existingEmail) throw new RegistrationError(409, "EMAIL_IN_USE", "E-mail já cadastrado");
+      const existingPhone = await User.findOne({ phone }).session(session ?? null);
+      if (existingPhone) throw new RegistrationError(409, "PHONE_IN_USE", "Telefone já cadastrado");
+      const hashedPassword = await bcrypt.hash(password, 10);
+      return new User({
+        _id: userId,
+        name, email, phone, password: hashedPassword, role,
+        phoneVerified: true,
+        authStatus: role === "driver" ? "PENDING_EMAIL" : "ACTIVE",
+      }).save({ session });
     });
 
     const token = this.generateToken(user);
